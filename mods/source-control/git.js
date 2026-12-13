@@ -1,0 +1,148 @@
+import { appHome, exec, notify, panes, readTextFile, run, setShared, shared, spaces, window } from "herdr";
+
+export const MOD = "source-control";
+const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false"];
+const SLOW = 600000;
+const memory = { undo: null };
+
+export const base = (path) => path.slice(path.lastIndexOf("/") + 1);
+export const folder = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+export const join = (root, path) => `${root.replace(/\/+$/, "")}/${path}`;
+export const message = (e) => String(e?.message ?? e).trim();
+export const read = (root, on, args) => exec("git", [...READ, "--literal-pathspecs", ...args], { cwd: root, on, timeout: 60000 });
+
+export async function must(result) {
+  const r = await result;
+  if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim() || `git stopped with code ${r.code}`);
+  return r.stdout;
+}
+
+const write = (root, on, args) => must(exec("git", ["--literal-pathspecs", ...args], { cwd: root, on, timeout: SLOW }));
+const script = (root, on, text, args) => must(exec("sh", ["-c", text, MOD, ...args], { cwd: root, on, timeout: SLOW }));
+
+async function batches(paths, act) {
+  const out = [];
+  for (let i = 0; i < paths.length; i += 200) out.push(await act(paths.slice(i, i + 200)));
+  return out;
+}
+
+export const hasHead = async (root, on) => (await read(root, on, ["rev-parse", "--verify", "-q", "HEAD"])).code === 0;
+
+export function changed(root, on, discarded = []) {
+  setShared(`${MOD}.changed`, { root, on: on ?? null, discarded, at: Date.now() });
+}
+
+export async function stage(root, on, paths) {
+  await batches(paths, (some) => write(root, on, ["add", "-A", "--", ...some]));
+}
+
+export async function unstage(root, on, paths) {
+  const head = await hasHead(root, on);
+  await batches(paths, (some) => write(root, on, head ? ["restore", "--staged", "--", ...some] : ["rm", "--cached", "-q", "--", ...some]));
+}
+
+export async function commit(root, on, text, all) {
+  if (all) await write(root, on, ["add", "-A"]);
+  await write(root, on, ["commit", "-m", text]);
+}
+
+const KEEP = 'for p do if [ -f "$p" ] && [ ! -L "$p" ]; then git hash-object -w --no-filters -- "$p" || exit 1; else echo -; fi; done';
+const HASH = 'if [ -e "$1" ] || [ -L "$1" ]; then git hash-object --no-filters -- "$1"; else echo -; fi';
+const BACK = 'if [ "$2" = - ]; then rm -f -- "$1"; else git cat-file blob "$2" > "$1"; fi';
+
+export const canTrash = (on) => !on && window()?.platform === "macos";
+
+export async function discard(root, on, files) {
+  const tracked = files.filter((f) => !f.untracked).map((f) => f.path), fresh = files.filter((f) => f.untracked).map((f) => f.path);
+  if (fresh.length && !canTrash(on)) throw new Error("New files can only be discarded on this Mac, where they go to the Trash");
+  const undo = { root, on, kept: [], trashed: [] };
+  try {
+    await batches(tracked, async (some) => {
+      const before = (await script(root, on, KEEP, some)).trim().split("\n");
+      await write(root, on, ["restore", "--worktree", "--", ...some]);
+      const after = (await script(root, on, KEEP, some)).trim().split("\n");
+      some.forEach((path, i) => undo.kept.push({ path, before: before[i], after: after[i] }));
+    });
+    for (const path of fresh) {
+      const r = await exec("/usr/bin/trash", ["-v", join(root, path)]);
+      if (r.code !== 0) throw new Error(r.stderr.trim() || `${base(path)} could not be moved to the Trash`);
+      const line = `${r.stdout}\n${r.stderr}`.split("\n").find((l) => l.startsWith('# Moved "')) ?? "";
+      const at = line.lastIndexOf('" to "');
+      if (at > 0) undo.trashed.push({ path, from: line.slice(at + 6, -1) });
+    }
+  } finally {
+    const count = undo.kept.length + undo.trashed.length;
+    if (count) {
+      memory.undo = undo;
+      const only = undo.kept[0]?.path ?? undo.trashed[0]?.path;
+      notify({
+        title: count === 1 ? `Discarded changes in “${base(only)}”` : `Discarded changes in ${count} files`,
+        body: "Click here to undo", timeout: 12000, action: { name: `${MOD}.undo-discard` },
+      });
+    }
+    changed(root, on, files.map((f) => f.path));
+  }
+}
+
+export async function undoDiscard() {
+  const undo = memory.undo;
+  memory.undo = null;
+  if (!undo) return;
+  const { root, on } = undo, missed = [];
+  let back = 0;
+  for (const { path, before, after } of undo.kept) {
+    const now = (await script(root, on, HASH, [path]).catch(() => "")).trim();
+    if (now !== after) { missed.push(path); continue; }
+    await script(root, on, BACK, [path, before]);
+    back++;
+  }
+  for (const { path, from } of undo.trashed) {
+    const r = await exec("sh", ["-c", '[ ! -e "$2" ] && mv -- "$1" "$2"', MOD, from, join(root, path)]);
+    if (r.code === 0) back++; else missed.push(path);
+  }
+  if (back) notify({ title: `Brought back ${back} ${back === 1 ? "file" : "files"}`, level: "success" });
+  if (missed.length) notify({ title: `Couldn't bring back “${base(missed[0])}”${missed.length > 1 ? ` and ${missed.length - 1} more` : ""}`, body: "It changed after the discard, so it was left as it is", level: "error" });
+  changed(root, on);
+}
+
+export async function indexEntry(root, on, path) {
+  const out = await must(read(root, on, ["ls-files", "-s", "-z", "--", path]));
+  const match = /^(\d+) ([0-9a-f]+) 0\t/.exec(out);
+  return match ? { mode: match[1], sha: match[2] } : null;
+}
+
+export async function writeIndex(root, on, path, entry, text) {
+  const now = await indexEntry(root, on, path);
+  if (!entry || now?.sha !== entry.sha) throw new Error("The staged version changed meanwhile: try again");
+  const sha = (await script(root, on, `printf %s "$1" | git hash-object -w --stdin`, [text])).trim();
+  await write(root, on, ["update-index", "--cacheinfo", `${entry.mode},${sha},${path}`]);
+}
+
+export async function show(root, on, spec) {
+  const r = await read(root, on, ["show", "--no-textconv", spec]);
+  return r.code === 0 ? r.stdout : null;
+}
+
+export const installed = (mod) => readTextFile(`${appHome()}/mods/${mod}/mod.json`).then((text) => text !== null, () => false);
+
+export function openInEditor(root, on, path) {
+  const space = spaces().find((s) => s.active), ids = new Set((space?.tabs ?? []).map((t) => t.id));
+  const here = panes().filter((p) => ids.has(p.tab));
+  const editor = here.find((p) => p.mod === "file-editor");
+  const beside = editor ?? here.find((p) => p.terminal) ?? here[0];
+  if (!beside) return;
+  run("tab.select", { id: beside.tab });
+  setShared("file-editor.open", { tab: beside.tab, path: join(root, path), on: on ?? null, at: Date.now() });
+  if (editor) run("pane.focus", { pane: editor.pane });
+  else run("pane.split", { pane: beside.pane, direction: "right", mod: "file-editor", props: { tab: beside.tab } });
+}
+
+export function openDiff(root, on, file) {
+  const space = spaces().find((s) => s.active);
+  if (!space) return;
+  const ids = new Set(space.tabs.map((t) => t.id));
+  const pane = panes().find((p) => p.mod === MOD && ids.has(p.tab));
+  setShared(`${MOD}.open`, { ...shared(`${MOD}.open`), [space.id]: { root, on: on ?? null, path: file.path, group: file.group, status: file.status, untracked: Boolean(file.untracked), at: Date.now() } });
+  if (pane) { run("tab.select", { id: pane.tab }); run("pane.focus", { pane: pane.pane }); }
+  else run("tab.new", { name: "Changes", mod: MOD, props: { view: "diff", space: space.id } });
+}
