@@ -1,4 +1,5 @@
 import { appHome, exec, notify, panes, readTextFile, run, setShared, shared, spaces, window } from "herdr";
+import { BRANCH_FORMAT, LOG_FORMAT, parseBranch, parseLog, parseNames } from "./log.js";
 
 export const MOD = "source-control";
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false"];
@@ -105,6 +106,38 @@ export async function undoDiscard() {
   changed(root, on);
 }
 
+const lines = (r) => (r.code === 0 ? r.stdout.split("\n").filter(Boolean) : []);
+
+export async function history(root, on, branch, limit) {
+  const none = { code: 1, stdout: "" };
+  const [log, about, me, remotes, fetched] = await Promise.all([
+    hasHead(root, on).then((yes) => (yes ? must(read(root, on, ["log", "--no-show-signature", "--decorate=full", `-n${limit + 1}`, LOG_FORMAT, "HEAD", "--"])) : "")),
+    branch ? read(root, on, ["for-each-ref", BRANCH_FORMAT, `refs/heads/${branch}`]) : none,
+    read(root, on, ["config", "user.email"]),
+    read(root, on, ["remote"]),
+    exec("sh", ["-c", 'f=$(git rev-parse --git-path FETCH_HEAD) && [ -f "$f" ] && date -r "$f" +%s'], { cwd: root, on }),
+  ]);
+  const all = parseLog(log), at = parseBranch(about.code === 0 ? about.stdout : ""), names = lines(remotes);
+  const remote = names.includes(at.remote) ? at.remote : names.includes("origin") ? "origin" : names[0] ?? "";
+  const [url, unpushed] = await Promise.all([
+    remote ? read(root, on, ["remote", "get-url", remote]) : none,
+    at.upstream && at.ahead ? read(root, on, ["rev-list", "-n5000", `refs/remotes/${at.upstream}..HEAD`, "--"]) : none,
+  ]);
+  return {
+    ...at, remote, commits: all.slice(0, limit), more: all.length > limit, me: me.stdout.trim(), url: lines(url)[0] ?? "",
+    unpushed: new Set(lines(unpushed)), fetched: fetched.code === 0 ? Number(fetched.stdout) || 0 : 0,
+  };
+}
+
+export async function commitFiles(root, on, { hash, parents }) {
+  const args = ["diff-tree", "-r", "-z", "--no-commit-id", "--name-status", "--no-renames"];
+  return parseNames(await must(read(root, on, parents.length ? [...args, parents[0], hash] : [...args, "--root", hash])));
+}
+
+export const fetchFrom = (root, on, remote) => write(root, on, ["fetch", remote]);
+export const pull = (root, on) => write(root, on, ["pull", "--ff-only"]);
+export const push = ({ root, on, branch, remote, ref, publish }) => write(root, on, ["push", ...(publish ? ["--set-upstream"] : []), remote, `refs/heads/${branch}:${ref}`]);
+
 export async function indexEntry(root, on, path) {
   const out = await must(read(root, on, ["ls-files", "-s", "-z", "--", path]));
   const match = /^(\d+) ([0-9a-f]+) 0\t/.exec(out);
@@ -137,12 +170,20 @@ export function openInEditor(root, on, path) {
   else run("pane.split", { pane: beside.pane, direction: "right", mod: "file-editor", props: { tab: beside.tab } });
 }
 
+export function openIfThere(cx, root, on, path) {
+  cx.spawn(async () => {
+    const there = await exec("test", ["-f", join(root, path)], { on }).then((r) => r.code === 0, () => false);
+    if (there) openInEditor(root, on, path);
+    else notify({ title: `“${base(path)}” isn't there any more`, body: "The file was moved or deleted after this commit", level: "error" });
+  });
+}
+
 export function openDiff(root, on, file) {
   const space = spaces().find((s) => s.active);
   if (!space) return;
   const ids = new Set(space.tabs.map((t) => t.id));
   const pane = panes().find((p) => p.mod === MOD && ids.has(p.tab));
-  setShared(`${MOD}.open`, { ...shared(`${MOD}.open`), [space.id]: { root, on: on ?? null, path: file.path, group: file.group, status: file.status, untracked: Boolean(file.untracked), at: Date.now() } });
+  setShared(`${MOD}.open`, { ...shared(`${MOD}.open`), [space.id]: { root, on: on ?? null, path: file.path, group: file.group, status: file.status, untracked: Boolean(file.untracked), hash: file.hash, short: file.short, parent: file.parent, at: Date.now() } });
   if (pane) { run("tab.select", { id: pane.tab }); run("pane.focus", { pane: pane.pane }); }
   else run("tab.new", { name: "Changes", mod: MOD, props: { view: "diff", space: space.id } });
 }
