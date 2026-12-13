@@ -79,6 +79,7 @@ How the diff is drawn: the native `Editor` is transparent, so the bands and hatc
 - `line_height` with a plain number is a multiplier. Pass `"21px"`.
 - Turn off the editor's own line numbers, folding and wrapping, and draw the numbers yourself, or the rows drift from the bands.
 - Rebuild the stacked editors only after focus leaves them. Doing it while typing loses the cursor and the undo history.
+- An editor can scroll past its last line by half its own height, so one as tall as its text still scrolls inside itself and the text slides off the bands. Make it more than twice as tall as its text and clip the rest; then the wheel scrolls the shared area.
 - Editors at full height don't scroll to the cursor, so move the shared scroll area yourself.
 - "Changes" compares the index with the file, and "Staged changes" compares HEAD with the index. Comparing HEAD with the file shows wrong changes for half-staged files.
 - Keep CRLF line endings when saving and when staging one change.

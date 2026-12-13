@@ -7,7 +7,7 @@ import { diffLines, eolOf, fromLf, layoutRows, lineOf, lineStart, replaceHunk, r
 import { fileIcon, iconButton, language, statusColor, statusWord } from "./ui.js";
 
 const { MOD } = git;
-const MOST_LINES = 12000, NARROW = 560, MIDDLE = 50;
+const MOST_LINES = 12000, NARROW = 560, MIDDLE = 50, SPARE = 8;
 const keyOf = (o) => JSON.stringify([o.root, o.on, o.path, o.group]);
 const linesIn = (n, one = "line", many = "lines") => `${n} ${n === 1 ? one : many}`;
 
@@ -430,7 +430,7 @@ export class Diff {
     });
     const place = (key, row, rows, first, count, state) => out.push(h_flex().id(`sc-${side}-${key}`).absolute().left(0).right(0).top(row * H).h(Math.max(1, rows) * H).items_start()
       .child(div().w(gutter).flex_none().pr(10).child(this.numbers(first, count, t, size, H)))
-      .child(div().flex_1().min_w(0).h_full().overflow_hidden().child(Editor.new(state).size_full().text_size(size).line_height(`${H}px`).font_family(settings().font_family ?? "JetBrains Mono"))));
+      .child(div().flex_1().min_w(0).h_full().overflow_hidden().child(Editor.new(state).w_full().h((count * 2 + SPARE) * H).text_size(size).line_height(`${H}px`).font_family(settings().font_family ?? "JetBrains Mono"))));
     if (right) {
       let first = 1;
       this.segments.forEach((s, i) => {
