@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "title": "Source Control",
+  "palette": [
+    {
+      "title": "Source Control: Undo Discard",
+      "command": "source-control.undo-discard",
+      "group": "Source Control",
+      "words": "git revert restore changes"
+    }
+  ]
+}
