@@ -1,6 +1,7 @@
 import { div, image } from "gpui-kit";
 import { Input, InputState, Scrollbar, h_flex, v_flex } from "gpui-base";
 import { checking, exec, focused, nextCommand, notify, panes, props, shared, spaces, theme, watchFolder, window } from "herdr";
+import { Commits } from "./commits.js";
 import { askDiscard } from "./confirm.js";
 import * as git from "./git.js";
 import { parseStatus, treeRows } from "./status.js";
@@ -36,6 +37,7 @@ export class Panel {
     this.folded = new Set();
     this.hot = null;
     this.message = "";
+    this.commits = new Commits(this);
     this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Commit message" });
     this.input.on("change", (_e, cx) => { this.message = this.input.value(); cx.notify(); });
@@ -82,19 +84,21 @@ export class Panel {
     this.dirty = false;
     cx.spawn(async (cx) => {
       try {
-        if (!at.cwd) { this.root = null; this.files = NONE; this.error = "No folder"; return; }
+        if (!at.cwd) { this.root = null; this.files = NONE; this.commits.reset(); this.error = "No folder"; return; }
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: at.cwd, on: at.on });
-        if (top.code !== 0) { this.root = null; this.files = NONE; this.error = "Not a git repository"; return; }
+        if (top.code !== 0) { this.root = null; this.files = NONE; this.commits.reset(); this.error = "Not a git repository"; return; }
         const root = top.stdout.replace(/\r?\n$/, "");
         const out = await git.must(git.read(root, at.on, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]));
         const branch = await git.read(root, at.on, ["branch", "--show-current"]);
-        if (root !== this.root || at.on !== this.on) { this.message = ""; this.input.set_value(""); this.folded = new Set(); }
+        if (root !== this.root || at.on !== this.on) { this.message = ""; this.input.set_value(""); this.folded = new Set(); this.commits.reset(); }
         this.root = root;
         this.on = at.on;
         this.branch = branch.stdout.trim();
         this.files = parseStatus(out);
         this.error = null;
         this.watch(root, at.on, cx);
+        cx.notify();
+        await this.commits.read(root, at.on, this.branch);
       } catch (e) {
         this.error = git.message(e);
       } finally {
@@ -193,6 +197,15 @@ export class Panel {
   take(cx) {
     const change = shared(`${MOD}.changed`);
     if (change && change.at !== this.seen) { this.seen = change.at; this.dirty = true; this.nextAt = 0; }
+    const p = shared(`${MOD}.push`);
+    if (p && p.owner === this.id && p.at !== this.pushed) {
+      this.pushed = p.at;
+      cx.spawn(async (cx) => {
+        await cx.sleep(0);
+        const done = await this.act(cx, async () => { await git.push(p); git.changed(p.root, p.on); }, "Couldn't push");
+        if (done) notify({ title: `Pushed “${p.branch}” to ${p.remote}`, level: "success", timeout: 3000 });
+      });
+    }
     const r = shared(`${MOD}.discard`);
     if (!r || r.owner !== this.id || r.at === this.taken) return;
     this.taken = r.at;
@@ -228,6 +241,7 @@ export class Panel {
         .child(v_flex().id("sc-list").absolute().inset_0().overflow_y_scroll().p(6).children(rows)
           .when(!rows.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error ?? (this.root ? "No changes" : "Loading changes…")))))
         .child(Scrollbar.vertical("sc-list").absolute().inset_0()))
-      .when(limited, (e) => e.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 2,000 changes")));
+      .when(limited, (e) => e.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 2,000 changes")))
+      .child(this.commits.render(t));
   }
 }
