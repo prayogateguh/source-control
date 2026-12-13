@@ -13,6 +13,12 @@ export function askDiscard(owner, root, on, files) {
   openOverlay({ mod: MOD, kind: "dialog", width: 460, height: 190, props: { confirm: { title, detail, button: fresh && one ? "Move to Trash" : "Discard", request: { owner, root, on, files } } } });
 }
 
+export function askPush(request, detail) {
+  openOverlay({ mod: MOD, kind: "dialog", width: 460, height: 170, props: { confirm: {
+    title: request.publish ? `Publish “${request.branch}”?` : `Push to ${request.remote}?`, detail, button: request.publish ? "Publish" : "Push", calm: true, signal: "push", request,
+  } } });
+}
+
 export class Confirm {
   init(cx) {
     this.handle = cx.focus_handle();
@@ -22,7 +28,7 @@ export class Confirm {
   yes() {
     const p = props();
     closeOverlay(p.overlay);
-    setShared(`${MOD}.discard`, { ...p.confirm.request, at: Date.now() });
+    setShared(`${MOD}.${p.confirm.signal ?? "discard"}`, { ...p.confirm.request, at: Date.now() });
   }
 
   render() {
@@ -40,6 +46,6 @@ export class Confirm {
       .child(div().flex_1().min_h(0).text_color(t.muted).child(c.detail ?? ""))
       .child(h_flex().justify_end().gap(8)
         .child(button("sc-no", "Cancel", t.raised, t.foreground, t.input, close))
-        .child(button("sc-yes", c.button ?? "Discard", t.ansi1, t.background, t.ansi1, () => this.yes())));
+        .child(button("sc-yes", c.button ?? "Discard", c.calm ? t.solid : t.ansi1, c.calm ? t.solid_foreground : t.background, c.calm ? t.solid : t.ansi1, () => this.yes())));
   }
 }
