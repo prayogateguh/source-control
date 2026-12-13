@@ -1,0 +1,66 @@
+# Source Control for Herdr
+
+A mod for the [Herdr](https://herdr.dev) app that turns the Changes panel into a source control view like the one in VS Code. Click a changed file to see the old and new version side by side, and edit the new one right there.
+
+![Changed files on the right, and an editable side-by-side diff in the middle](preview.png)
+
+## Features
+
+- Edit the live file inside the diff and save with `cmd-s`.
+- Revert or stage a single change with the buttons between the two sides.
+- Open, discard, stage or unstage whole files from the list.
+- Undo your last discard. New files go to the Trash.
+- Commit from the panel.
+- Unsaved edits are kept when you switch files. If a file changes on disk while you edit it, the mod asks which version to keep.
+
+## Install
+
+Ask your agent in Herdr:
+
+```
+Read ~/.config/herdr-app/AGENTS.md, then add this mod: https://github.com/prayogateguh/source-control
+Show it in my layout in place of the built-in changes mod.
+```
+
+Or by hand:
+
+1. Copy `mods/source-control` to `~/.config/herdr-app/mods/source-control`.
+2. Merge `keys.json` into `~/.config/herdr-app/keys.json`.
+3. In your layout file in `~/.config/herdr-app/layouts/`, find the block that shows the `changes` mod and make it `{ "mod": "source-control", "props": { "bare": true } }`.
+
+To go back, change that block's mod to `changes` again.
+
+## Shortcuts
+
+| Keys | Action |
+| --- | --- |
+| `cmd-s` | Save the file |
+| `alt-f5` | Next change |
+| `alt-shift-f5` | Previous change |
+
+## Good to know
+
+- **With nothing staged, Commit takes every change**, new files included. The button says how many files it will commit.
+- Reverting one change saves the file at once, unless it already had unsaved edits.
+- Only the last discard can be undone, and only until Herdr restarts.
+- The cursor and a selection can't cross a hatched gap on the right side.
+- Staged versions, deleted files, links, files with mixed line endings and files on other machines are read-only.
+- Binary files and files over 12,000 lines aren't shown.
+- "Open in the editor" needs the `file-editor` mod from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools).
+
+Built and tried on Herdr 0.1.21 for macOS. New files can be discarded only on a Mac.
+
+The mod runs `git`, `sh` and `/usr/bin/trash`, and reads and writes files in the repository you're working in. It makes no network requests itself, but a commit runs your repository's own git hooks.
+
+## Development
+
+```
+node --test mods/source-control/test/
+herdr-app check mods/source-control
+```
+
+[RECIPE.md](RECIPE.md) describes the design in enough detail to build the mod from scratch.
+
+## License
+
+[MIT](LICENSE). The file icons come from Material Icon Theme, also MIT; see [their license](mods/source-control/icons/LICENSE).
