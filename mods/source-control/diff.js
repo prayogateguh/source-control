@@ -1,0 +1,506 @@
+import { Background, PathBuilder, div, image } from "gpui-kit";
+import { Editor, EditorState, ScrollHandle, Scrollbar, h_flex, v_flex } from "gpui-base";
+import { checking, nextCommand, notify, props, readTextFile, settings, shared, theme, watchFolder, window, writeTextFile } from "herdr";
+import { askDiscard } from "./confirm.js";
+import * as git from "./git.js";
+import { diffLines, eolOf, fromLf, layoutRows, lineOf, lineStart, replaceHunk, revertEdit, segmentsOf, splitLines, splitPoints, toLf } from "./lines.js";
+import { fileIcon, iconButton, language, statusColor, statusWord } from "./ui.js";
+
+const { MOD } = git;
+const MOST_LINES = 12000, NARROW = 560, MIDDLE = 50;
+const keyOf = (o) => JSON.stringify([o.root, o.on, o.path, o.group]);
+const linesIn = (n, one = "line", many = "lines") => `${n} ${n === 1 ? one : many}`;
+
+function hatch(color) {
+  const box = PathBuilder.fill().move_to(0, 0).line_to("100%", 0).line_to("100%", "100%").line_to(0, "100%").close().build();
+  return globalThis.window.paint_path(box, Background.pattern_slash(color, 1, 7)).absolute().top(0).left(0).size_full();
+}
+
+function indentOf(text) {
+  if (/^\t/m.test(text)) return { tab_size: 4, hard_tabs: true };
+  const seen = {};
+  let last = 0;
+  for (const line of text.split("\n").slice(0, 500)) {
+    if (!line.trim()) continue;
+    const width = line.length - line.trimStart().length, step = Math.abs(width - last);
+    if (step === 2 || step === 4) seen[step] = (seen[step] ?? 0) + 1;
+    last = width;
+  }
+  return { tab_size: (seen[4] ?? 0) >= (seen[2] ?? 0) ? 4 : 2, hard_tabs: false };
+}
+
+export class Diff {
+  init(cx) {
+    this.id = `diff-${Math.random()}`;
+    this.space = props()?.space;
+    this.scroll = ScrollHandle.new();
+    this.handle = cx.focus_handle();
+    this.drafts = new Map();
+    this.beside = true;
+    this.width = 0;
+    this.marker = 0;
+    this.segments = [];
+    this.old = new Map();
+    if (checking()) return;
+    this.seen = shared(`${MOD}.changed`)?.at;
+    try { this.drafts = new Map(JSON.parse(localStorage.getItem("drafts") ?? "[]")); } catch { this.drafts = new Map(); }
+    git.installed("file-editor").then((yes) => { this.editor = yes; });
+    this.follow(cx);
+    cx.timer.every(150, (cx) => { this.chase(cx); this.take(cx); });
+    cx.timer.every(2000, (cx) => { if (window()?.active !== false) this.recheck(cx); });
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "save") this.save(cx);
+        if (command === "next-change") this.step(1, cx);
+        if (command === "prev-change") this.step(-1, cx);
+        if (command === "undo-discard") await git.undoDiscard().catch((e) => notify({ title: "Couldn't undo the discard", body: git.message(e), level: "error" }));
+      }
+    });
+  }
+
+  follow(cx) {
+    const open = shared(`${MOD}.open`)?.[this.space];
+    if (!open || open.at === this.openedAt) return;
+    this.openedAt = open.at;
+    if (this.doc?.key === keyOf(open) && this.doc.ready) { this.doc.status = open.status; return this.recheck(cx); }
+    this.stash();
+    this.doc = { ...open, key: keyOf(open), ready: false };
+    this.clear();
+    this.load(this.doc, cx, true);
+  }
+
+  clear() {
+    for (const s of this.segments) s.state.release();
+    for (const state of this.old.values()) state.release();
+    this.segments = [];
+    this.old = new Map();
+    this.layout = null;
+  }
+
+  async sides(doc) {
+    const { root, on, path, group } = doc;
+    const entry = await git.indexEntry(root, on, path).catch(() => null);
+    const left = doc.untracked ? null : await git.show(root, on, group === "staged" ? `HEAD:${path}` : group === "conflicts" ? `:2:${path}` : `:${path}`);
+    const right = group === "staged" ? await git.show(root, on, `:${path}`) : await readTextFile(git.join(root, path), { on });
+    return { entry, left, right };
+  }
+
+  load(doc, cx, first = false) {
+    if (doc.loading) { doc.again = true; return; }
+    doc.loading = true;
+    cx.spawn(async (cx) => {
+      try {
+        const { entry, left, right } = await this.sides(doc);
+        if (this.doc !== doc) return;
+        if (left?.includes("\0") || right?.includes("\0")) { doc.blocked = "This is a binary file, so there is no text to compare"; return; }
+        const same = doc.ready && left === doc.leftRaw && right === doc.disk;
+        doc.entry = entry;
+        if (same) { doc.missed = null; return; }
+        const draft = first ? this.drafts.get(doc.key) : null;
+        const keep = doc.ready && doc.dirty && right !== doc.disk;
+        if (keep) { doc.missed = { text: right }; if (left === doc.leftRaw) return; }
+        const eol = eolOf(right), leftEol = eolOf(left);
+        if (!keep) {
+          doc.disk = right;
+          doc.eol = eol;
+          doc.missed = null;
+        }
+        doc.leftRaw = left;
+        doc.leftEol = leftEol;
+        doc.left = splitLines(left === null ? null : toLf(left, leftEol === "mixed" ? "lf" : leftEol));
+        doc.readonly = doc.group === "staged" ? "Staged version" : right === null && !keep ? "Deleted" : doc.on ? "On another machine: read-only"
+          : entry?.mode === "120000" ? "Link: read-only" : doc.eol === "mixed" ? "Mixed line endings: read-only" : null;
+        let text = right === null ? null : toLf(right, eol === "mixed" ? "lf" : eol);
+        if (draft && !doc.readonly) {
+          doc.dirty = draft.text !== text;
+          if (doc.dirty && draft.disk !== right) { doc.missed = { text: right }; doc.disk = draft.disk; }
+          text = draft.text;
+        } else if (keep || (doc.ready && doc.dirty)) text = this.text();
+        else doc.dirty = false;
+        const lines = splitLines(text);
+        if (doc.left.length > MOST_LINES || lines.length > MOST_LINES) { doc.blocked = `This file is longer than ${MOST_LINES.toLocaleString("en")} lines. Open it in the editor instead`; return; }
+        const steady = doc.ready && !doc.blocked && this.segments.length > 0 && lines.length > 0 && text === this.text() && doc.built === doc.readonly;
+        doc.blocked = null;
+        doc.ready = true;
+        doc.built = doc.readonly;
+        if (steady) {
+          for (const state of this.old.values()) state.release();
+          this.old = new Map();
+          this.arrange(diffLines(doc.left, lines));
+          cx.timer.after(400, (cx) => this.settle(cx));
+        } else this.build(lines, cx);
+        const top = this.layout.blocks[0];
+        this.at = undefined;
+        if (first) this.reveal(top ? Math.min(top.leftRow, top.rightRow) : 0, cx, top ? 6 : 0);
+        this.watch(doc, cx);
+      } catch (e) {
+        if (this.doc === doc) doc.blocked = `This file can't be shown: ${git.message(e)}`;
+      } finally {
+        doc.loading = false;
+        if (this.doc === doc && doc.again) { doc.again = false; this.load(doc, cx); }
+        cx.notify();
+      }
+    });
+  }
+
+  recheck(cx) {
+    const doc = this.doc;
+    if (!doc?.ready || doc.loading || doc.saving || doc.group === "staged" || doc.on) return;
+    doc.loading = true;
+    cx.spawn(async (cx) => {
+      let moved = false;
+      try { moved = await readTextFile(git.join(doc.root, doc.path)) !== (doc.missed ? doc.missed.text : doc.disk); }
+      catch { moved = false; }
+      finally { doc.loading = false; }
+      if (this.doc === doc && (moved || doc.again)) { doc.again = false; this.load(doc, cx); }
+    });
+  }
+
+  watch(doc, cx) {
+    if (doc.on || this.watching?.root === doc.root) return;
+    this.watching?.pending?.cancel();
+    const watch = this.watching = { root: doc.root };
+    cx.spawn(async (cx) => {
+      try {
+        while (this.watching === watch) {
+          watch.pending = watchFolder(watch.root);
+          const paths = await watch.pending, now = this.doc;
+          if (!now || now.root !== watch.root) continue;
+          const file = git.join(now.root, now.path);
+          if (paths.some((p) => p === file || p === watch.root || /\/\.git\/(index|HEAD)$/.test(p) || /\/\.git\/worktrees\/[^/]+\/(index|HEAD)$/.test(p))) this.load(now, cx);
+        }
+      } catch {
+        if (this.watching === watch) this.watching = { root: doc.root };
+      }
+    });
+  }
+
+  make(text, readonly) {
+    const t = theme(), family = settings().font_family;
+    return EditorState.new({
+      language: language(this.doc.path), value: text, readonly, line_numbers: false, folding: false, soft_wrap: false,
+      ...(family ? { font_family: family } : {}), font_size: this.size(), ...this.doc.indent,
+      syntax: {
+        keyword: t.ansi5, string: t.ansi2, "string.escape": t.ansi6, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6, boolean: t.ansi1,
+        variable: t.foreground, operator: t.ansi6, punctuation: t.muted, heading: t.ansi5, list: t.ansi5, code: t.ansi2, quote: t.dim, link: t.ansi4, strong: t.ansi3, emphasis: t.ansi6,
+      },
+    });
+  }
+
+  size() { return Number(settings()?.font_size) || 13; }
+  row() { return Math.ceil(this.size() * 1.55); }
+
+  valueOf(s) { return s.state.value(); }
+  countOf(s) { return s.text === "" && !s.blank ? 0 : splitLines(s.text).length; }
+  lines() { return this.segments.flatMap((s) => (this.countOf(s) ? splitLines(s.text) : [])); }
+  text() { return this.lines().join("\n"); }
+
+  build(lines, cx, focus = null) {
+    const doc = this.doc;
+    doc.indent = indentOf((lines.length ? lines : doc.left).join("\n"));
+    for (const s of this.segments) s.state.release();
+    for (const state of this.old.values()) state.release();
+    this.old = new Map();
+    const hunks = diffLines(doc.left, lines);
+    this.segments = segmentsOf(lines, hunks).map((text) => {
+      const segment = { id: `${Date.now()}-${Math.random()}`, text, blank: text === "", state: this.make(text, Boolean(doc.readonly)) };
+      segment.state.on("change", (_e, cx) => this.typed(segment, cx));
+      segment.state.on("focus", () => { this.active = segment; });
+      segment.state.on("blur", (_e, cx) => {
+        if (this.active === segment) this.active = null;
+        cx.timer.after(400, (cx) => this.settle(cx));
+      });
+      return segment;
+    });
+    this.active = null;
+    this.arrange(hunks);
+    if (focus) {
+      let left = focus.line;
+      const segment = this.segments.find((s) => { const n = this.countOf(s); if (left < n) return true; left -= n; return false; });
+      if (segment) { const at = lineStart(segment.text, left) + focus.column; segment.state.set_selected_range({ start: at, end: at }); segment.state.focus(); }
+    }
+  }
+
+  arrange(hunks) {
+    const counts = this.segments.map((s) => this.countOf(s));
+    this.hunks = hunks;
+    this.layout = layoutRows(this.doc.left.length, counts, hunks);
+    const next = new Map();
+    for (const run of this.layout.runs) {
+      const key = `${run.line}:${run.count}`;
+      next.set(key, this.old.get(key) ?? this.make(this.doc.left.slice(run.line, run.line + run.count).join("\n"), true));
+      this.old.delete(key);
+    }
+    for (const state of this.old.values()) state.release();
+    this.old = next;
+  }
+
+  settle(cx) {
+    if (this.active || !this.doc?.ready || this.doc.readonly) return;
+    const counts = this.segments.map((s) => this.countOf(s)), lines = this.lines();
+    let at = 0;
+    const now = counts.slice(0, -1).map((n) => (at += n)).join();
+    if (now === splitPoints(this.hunks, lines.length).join() && !counts.includes(0)) return;
+    this.build(lines, cx);
+    cx.notify();
+  }
+
+  typed(segment, cx) {
+    const doc = this.doc, value = this.valueOf(segment);
+    if (!doc?.ready || !this.segments.includes(segment) || value === segment.text) return;
+    segment.text = value;
+    doc.dirty = this.text() !== this.saved();
+    const turn = this.turn = (this.turn ?? 0) + 1;
+    this.arrange(diffLines(doc.left, this.lines()));
+    cx.timer.after(600, () => { if (turn === this.turn) this.stash(); });
+    this.chase(cx);
+    cx.notify();
+  }
+
+  saved() { return this.doc.disk == null ? null : toLf(this.doc.disk, this.doc.eol); }
+
+  stash() {
+    const doc = this.doc;
+    if (!doc?.ready) return;
+    if (doc.dirty) this.drafts.set(doc.key, { text: this.text(), disk: doc.disk });
+    else if (!this.drafts.delete(doc.key)) return;
+    localStorage.setItem("drafts", JSON.stringify([...this.drafts]));
+  }
+
+  save(cx, expected) {
+    const doc = this.doc;
+    if (!doc?.ready || doc.readonly || doc.saving || (!doc.dirty && expected === undefined)) return { done: true, ok: !doc?.dirty };
+    const text = this.text(), raw = fromLf(text, doc.eol);
+    doc.saving = true;
+    const task = { done: false, ok: false };
+    cx.spawn(async (cx) => {
+      try {
+        await writeTextFile(git.join(doc.root, doc.path), raw, expected === undefined ? doc.disk : expected);
+        doc.disk = raw;
+        doc.missed = null;
+        if (this.doc === doc) { doc.dirty = this.text() !== text; this.stash(); }
+        else { this.drafts.delete(doc.key); localStorage.setItem("drafts", JSON.stringify([...this.drafts])); }
+        git.changed(doc.root, doc.on);
+        task.ok = true;
+      } catch (e) {
+        const now = await readTextFile(git.join(doc.root, doc.path)).catch(() => undefined);
+        if (now !== undefined && now !== doc.disk) doc.missed = { text: now };
+        else notify({ title: `Couldn't save “${git.base(doc.path)}”`, body: git.message(e), level: "error" });
+      } finally {
+        doc.saving = false;
+        task.done = true;
+        cx.notify();
+      }
+    });
+    return task;
+  }
+
+  reload(cx) {
+    const doc = this.doc;
+    doc.dirty = false;
+    doc.missed = null;
+    doc.disk = undefined;
+    this.drafts.delete(doc.key);
+    localStorage.setItem("drafts", JSON.stringify([...this.drafts]));
+    this.load(doc, cx);
+  }
+
+  revert(block, cx) {
+    const doc = this.doc, { a, an, b, bn } = block.hunk, old = doc.left.slice(a, a + an), clean = !doc.dirty;
+    if (doc.readonly || !this.hunks.includes(block.hunk)) return;
+    let start = 0;
+    const segment = this.segments.find((s) => {
+      const count = this.countOf(s);
+      if (bn ? b >= start && b + bn <= start + count && count : b >= start && b <= start + count) return true;
+      start += count;
+      return false;
+    });
+    if (segment && !(old.length === 1 && old[0] === "" && !this.countOf(segment))) {
+      const edit = revertEdit(segment.text, this.countOf(segment), b - start, bn, old);
+      segment.state.set_selected_range({ start: edit.start, end: edit.end });
+      segment.state.replace(edit.insert);
+      this.typed(segment, cx);
+    } else {
+      const lines = replaceHunk(this.lines(), b, bn, old);
+      this.build(lines, cx);
+      doc.dirty = this.text() !== this.saved();
+    }
+    if (clean) this.save(cx);
+    cx.notify();
+  }
+
+  stageHunk(block, cx) {
+    const doc = this.doc, { a, an, b, bn } = block.hunk;
+    if (doc.saving || doc.staging || !this.hunks.includes(block.hunk)) return;
+    const staged = doc.group === "staged", raw = staged ? doc.disk : doc.leftRaw, eol = staged ? doc.eol : doc.leftEol;
+    const next = staged ? replaceHunk(this.lines(), b, bn, doc.left.slice(a, a + an)) : replaceHunk(doc.left, a, an, this.lines().slice(b, b + bn));
+    if (raw === null || eol === "mixed") return;
+    doc.staging = true;
+    cx.spawn(async (cx) => {
+      try {
+        await git.writeIndex(doc.root, doc.on, doc.path, doc.entry, fromLf(next.join("\n"), eol));
+        git.changed(doc.root, doc.on);
+      } catch (e) { notify({ title: staged ? "Couldn't unstage this change" : "Couldn't stage this change", body: git.message(e), level: "error" }); }
+      finally { doc.staging = false; if (this.doc === doc) this.load(doc, cx); cx.notify(); }
+    });
+  }
+
+  stageFile(cx) {
+    const doc = this.doc, staged = doc.group === "staged";
+    cx.spawn(async (cx) => {
+      try {
+        if (doc.dirty) {
+          const task = this.save(cx);
+          while (!task.done) await cx.sleep(30);
+          if (!task.ok) return;
+        }
+        await (staged ? git.unstage : git.stage)(doc.root, doc.on, [doc.path]);
+        git.changed(doc.root, doc.on);
+      } catch (e) { notify({ title: staged ? "Couldn't unstage it" : "Couldn't stage it", body: git.message(e), level: "error" }); }
+      finally { if (this.doc === doc) this.load(doc, cx); cx.notify(); }
+    });
+  }
+
+  step(by, cx) {
+    const blocks = this.layout?.blocks ?? [];
+    if (!blocks.length) return;
+    this.at = this.at === undefined || this.at >= blocks.length ? (by > 0 ? 0 : blocks.length - 1) : (this.at + by + blocks.length) % blocks.length;
+    this.reveal(Math.min(blocks[this.at].leftRow, blocks[this.at].rightRow), cx, 6);
+    cx.notify();
+  }
+
+  reveal(row, cx, around = 1) {
+    this.marker = Math.max(0, row - around);
+    this.markerRows = around * 2 + 1;
+    cx.timer.after(0, (cx) => { this.scroll.scroll_to_item(0); cx.notify(); });
+    cx.timer.after(60, (cx) => { this.scroll.scroll_to_item(0); cx.notify(); });
+  }
+
+  chase(cx) {
+    const s = this.active;
+    if (!s || !this.layout || window()?.active === false) return;
+    const { start, end } = s.state.selected_range(), was = s.range;
+    if (was?.start === start && was.end === end) return;
+    s.range = { start, end };
+    if (!was) return;
+    const row = this.layout.segments[this.segments.indexOf(s)] + lineOf(s.text, start !== was.start ? start : end), H = this.row();
+    const top = this.scroll.offset().y, height = this.scroll.viewport_size().height;
+    if (row * H >= top && (row + 1) * H <= top + height) return;
+    this.reveal(row, cx, 0);
+    cx.notify();
+  }
+
+  take(cx) {
+    const open = shared(`${MOD}.open`)?.[this.space], change = shared(`${MOD}.changed`), r = shared(`${MOD}.discard`);
+    const waiting = (open && open.at !== this.openedAt) || (change && change.at !== this.seen) || (r && r.owner === this.id && r.at !== this.taken);
+    if (!waiting || this.taking) return;
+    this.taking = true;
+    cx.spawn(async (cx) => { await cx.sleep(0); this.taking = false; this.handleRequests(cx); cx.notify(); });
+  }
+
+  handleRequests(cx) {
+    this.follow(cx);
+    const doc = this.doc, change = shared(`${MOD}.changed`);
+    if (doc && change && change.at !== this.seen) {
+      this.seen = change.at;
+      if (change.root === doc.root && change.discarded?.includes(doc.path) && doc.dirty) this.reload(cx);
+      else if (change.root === doc.root) this.load(doc, cx);
+    }
+    const r = shared(`${MOD}.discard`);
+    if (!r || r.owner !== this.id || r.at === this.taken) return;
+    this.taken = r.at;
+    cx.spawn(async () => {
+      try { await git.discard(r.root, r.on, r.files); }
+      catch (e) { notify({ title: "Couldn't discard it", body: git.message(e), level: "error" }); }
+    });
+  }
+
+  numbers(first, count, t, size, H) {
+    return div().text_right().text_size(size).line_height(`${H}px`).text_color(t.dim).child(Array.from({ length: count }, (_, i) => first + i).join("\n"));
+  }
+
+  column(side, t, size, H, gutter) {
+    const { layout, doc } = this, right = side === "right", color = right ? t.ansi2 : t.ansi1, out = [];
+    const band = (row, count, bg, key) => out.push(div().id(`sc-${side}-${key}`).absolute().left(0).right(0).top(row * H).h(count * H).when(Boolean(bg), (e) => e.bg(bg)).when(!bg, (e) => e.child(hatch(t.dim + "66"))));
+    layout.blocks.forEach((block, i) => {
+      const count = right ? block.hunk.bn : block.hunk.an, row = right ? block.rightRow : block.leftRow, gap = right ? block.rightGap : block.leftGap;
+      if (count) band(row, count, color + "2e", `band-${i}`);
+      if (gap) band(row + count, gap, null, `gap-${i}`);
+    });
+    const place = (key, row, rows, first, count, state) => out.push(h_flex().id(`sc-${side}-${key}`).absolute().left(0).right(0).top(row * H).h(Math.max(1, rows) * H).items_start()
+      .child(div().w(gutter).flex_none().pr(10).child(this.numbers(first, count, t, size, H)))
+      .child(div().flex_1().min_w(0).h_full().overflow_hidden().child(Editor.new(state).size_full().text_size(size).line_height(`${H}px`).font_family(settings().font_family ?? "JetBrains Mono"))));
+    if (right) {
+      let first = 1;
+      this.segments.forEach((s, i) => {
+        const count = this.countOf(s);
+        place(s.id, layout.segments[i], count, first, count, s.state);
+        first += count;
+      });
+    } else for (const run of layout.runs) place(`${run.line}:${run.count}`, run.row, run.count, run.line + 1, run.count, this.old.get(`${run.line}:${run.count}`));
+    if (right && doc.disk === null && doc.group !== "staged") out.push(div().absolute().top(8).left(gutter).text_color(t.dim).child("This file was deleted"));
+    if (!right && !doc.left.length) out.push(div().absolute().top(8).left(gutter).text_color(t.dim).child("This file is new"));
+    return div().flex_1().min_w(0).h_full().relative().overflow_hidden().children(out);
+  }
+
+  middle(t, H) {
+    const { doc, layout } = this, staged = doc.group === "staged", whole = !doc.left.length || doc.disk === null;
+    const canStage = (staged || doc.group === "changes") && !whole && (staged ? doc.eol : doc.leftEol) !== "mixed" && doc.entry?.mode !== "120000";
+    return div().w(MIDDLE).flex_none().h_full().relative().border_l(1).border_r(1).border_color(t.border).children(whole ? [] : layout.blocks.map((block, i) =>
+      h_flex().id(`sc-acts-${i}`).absolute().left(0).right(0).top(Math.min(block.leftRow, block.rightRow) * H).h(Math.max(22, H)).justify_center()
+        .when(!doc.readonly, (e) => e.child(iconButton(`sc-revert-${i}`, "revert", "Revert this change", t, (cx) => this.revert(block, cx), { size: 21 })))
+        .when(canStage, (e) => e.child(iconButton(`sc-hunk-${i}`, staged ? "minus" : "plus", staged ? "Unstage this change" : "Stage this change", t, (cx) => this.stageHunk(block, cx), { size: 21 })))));
+  }
+
+  header(t) {
+    const doc = this.doc, staged = doc.group === "staged", blocks = this.layout?.blocks.length ?? 0;
+    const name = git.base(doc.path), dir = git.folder(doc.path), path = git.join(doc.root, doc.path);
+    return h_flex().h(38).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(12.5)
+      .child(image(fileIcon(doc.path)).size(15).flex_none())
+      .child(div().id("sc-title").flex_none().max_w(340).truncate().font_medium().tooltip(path).child(name))
+      .when(Boolean(doc.dirty), (e) => e.child(div().id("sc-dirty").size(8).flex_none().rounded(4).bg(t.foreground).tooltip("Not saved yet (⌘S)")))
+      .child(div().flex_none().text_size(11.5).text_color(statusColor(t, doc.status)).child(staged ? "Staged" : statusWord[doc.status] ?? ""))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(dir))
+      .when(doc.ready && !doc.blocked, (e) => e.child(div().flex_none().text_color(t.muted).child(blocks ? linesIn(blocks, "change", "changes") : "No changes")))
+      .child(iconButton("sc-prev", "up", "Previous change (⌥⇧F5)", t, (cx) => this.step(-1, cx), { enabled: blocks > 0 }))
+      .child(iconButton("sc-next", "down", "Next change (⌥F5)", t, (cx) => this.step(1, cx), { enabled: blocks > 0 }))
+      .child(iconButton("sc-columns", "columns", this.beside ? "Hide the old version" : "Show the old version", t, (cx) => { this.beside = !this.beside; cx.notify(); }))
+      .when(Boolean(this.editor) && doc.disk !== null, (e) => e.child(iconButton("sc-edit", "open", "Open in the editor", t, () => git.openInEditor(doc.root, doc.on, doc.path))))
+      .when(doc.group === "changes", (e) => e.child(iconButton("sc-discard", "discard", doc.untracked ? "Delete this new file" : "Discard all changes in this file", t, () => askDiscard(this.id, doc.root, doc.on, [{ path: doc.path, untracked: doc.untracked }]), { enabled: blocks > 0 || doc.untracked })))
+      .child(iconButton("sc-stage", staged ? "minus" : "plus", staged ? "Unstage this file" : "Stage this file", t, (cx) => this.stageFile(cx)))
+      .when(!doc.readonly && Boolean(doc.ready), (e) => e.child(iconButton("sc-save", "check", "Save (⌘S)", t, (cx) => this.save(cx), { enabled: Boolean(doc.dirty) })));
+  }
+
+  notice(t) {
+    const doc = this.doc, gone = doc.missed.text === null;
+    const button = (id, label, act) => div().id(id).px(10).py(3).rounded(6).border_1().border_color(t.input).bg(t.raised).cursor_pointer().hover((s) => s.opacity(0.85)).on_click((_e, cx) => act(cx)).child(label);
+    return h_flex().flex_none().px(12).py(6).gap(8).items_center().bg(t.surface).border_b(1).border_color(t.border).text_size(12)
+      .child(div().flex_1().min_w(0).text_color(t.foreground).child(gone ? "This file was deleted while you were editing it." : "This file changed on disk while you were editing it."))
+      .child(button("sc-reload", gone ? "Drop my edits" : "Use the file on disk", (cx) => this.reload(cx)))
+      .child(button("sc-force", "Save my version", (cx) => this.save(cx, doc.missed.text)));
+  }
+
+  render(cx) {
+    this.take(cx);
+    const t = theme(), doc = this.doc, size = this.size(), H = this.row();
+    const root = v_flex().id("sc-diff").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13).track_focus(this.handle)
+      .on_size_change((s, cx) => { this.width = s.width / (Number(settings()?.zoom) || 1); cx.notify(); });
+    const say = (text) => div().flex_1().flex().items_center().justify_center().p(24).text_color(t.dim).child(text);
+    if (!doc) return root.child(say("Pick a file under Changes"));
+    root.child(this.header(t));
+    if (doc.missed && doc.dirty) root.child(this.notice(t));
+    if (doc.blocked) return root.child(say(doc.blocked));
+    if (!doc.ready || !this.layout) return root.child(say("Loading…"));
+    const digits = String(Math.max(doc.left.length, this.lines().length)).length, gutter = Math.ceil(Math.max(3, digits) * size * 0.62) + 20;
+    const beside = this.beside && this.width >= NARROW, height = this.layout.rows * H;
+    const columns = h_flex().w_full().h(height).items_start().font_family(settings().font_family ?? "JetBrains Mono");
+    if (beside) columns.child(this.column("left", t, size, H, gutter));
+    columns.child(this.middle(t, H)).child(this.column("right", t, size, H, gutter));
+    return root.child(div().flex_1().min_h(0).relative()
+      .child(div().id("sc-scroll").absolute().inset_0().overflow_y_scroll().track_scroll(this.scroll)
+        .child(div().absolute().left(0).w(1).top(this.marker * H).h((this.markerRows ?? 1) * H))
+        .child(columns).child(div().h(H * 4)))
+      .child(Scrollbar.vertical("sc-scroll").absolute().inset_0()));
+  }
+}
