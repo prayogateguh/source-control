@@ -1,0 +1,233 @@
+import { div, image } from "gpui-kit";
+import { Input, InputState, Scrollbar, h_flex, v_flex } from "gpui-base";
+import { checking, exec, focused, nextCommand, notify, panes, props, shared, spaces, theme, watchFolder, window } from "herdr";
+import { askDiscard } from "./confirm.js";
+import * as git from "./git.js";
+import { parseStatus, treeRows } from "./status.js";
+import { fileIcon, glyph, iconButton, statusColor, statusWord } from "./ui.js";
+
+const { MOD } = git;
+const ROW = 26, POLL = 10000;
+const held = new Map();
+const NONE = { conflicts: [], staged: [], changes: [], limited: false };
+
+function location() {
+  const space = spaces().find((s) => s.active), f = focused();
+  const all = panes(), pane = f?.pane ? all.find((p) => p.pane === f.pane) : null;
+  if (pane?.mod === MOD) {
+    const open = shared(`${MOD}.open`)?.[space?.id];
+    if (open) return { cwd: open.root, on: open.on };
+  }
+  if (pane?.mod && held.has(pane.tab)) return held.get(pane.tab);
+  const ids = new Set((space?.tabs ?? []).map((t) => t.id));
+  const beside = all.find((p) => p.tab === f?.tab && p.cwd) ?? all.find((p) => ids.has(p.tab) && p.cwd);
+  const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
+  const at = { cwd: pane?.cwd || f?.cwd || beside?.cwd || space?.folder || null, on };
+  if (pane && !pane.mod) held.set(pane.tab, at);
+  return at;
+}
+const keyOf = ({ cwd, on }) => JSON.stringify([cwd, on]);
+
+export class Panel {
+  init(cx) {
+    this.id = `panel-${Math.random()}`;
+    this.seen = shared(`${MOD}.changed`)?.at;
+    this.files = NONE;
+    this.folded = new Set();
+    this.hot = null;
+    this.message = "";
+    this.handle = cx.focus_handle();
+    this.input = InputState.new({ placeholder: "Commit message" });
+    this.input.on("change", (_e, cx) => { this.message = this.input.value(); cx.notify(); });
+    this.input.on("submit", (_e, cx) => this.commit(cx));
+    this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
+    this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
+    if (checking()) return;
+    git.installed("file-editor").then((yes) => { this.editor = yes; });
+    this.refresh(cx);
+    cx.timer.every(500, (cx) => {
+      this.take(cx);
+      if (window()?.active === false) return;
+      if (keyOf(location()) !== this.key || (this.dirty && Date.now() >= this.nextAt) || Date.now() >= this.pollAt) this.refresh(cx);
+    });
+    cx.spawn(async (cx) => {
+      for (;;) if (await nextCommand() === "undo-discard") await this.act(cx, () => git.undoDiscard(), "Couldn't undo the discard");
+    });
+  }
+
+  watch(root, on, cx) {
+    if (this.watching?.root === root && this.watching.on === on) return;
+    this.watching?.pending?.cancel();
+    const watch = this.watching = { root, on };
+    if (on) return;
+    cx.spawn(async (cx) => {
+      try {
+        while (this.watching === watch) {
+          watch.pending = watchFolder(root);
+          const paths = await watch.pending;
+          if (paths.length && this.watching === watch) { this.dirty = true; await cx.sleep(150); }
+        }
+      } catch {
+        if (this.watching === watch) this.watching = { root, on };
+      }
+    });
+  }
+
+  refresh(cx) {
+    if (this.loading) { this.again = true; return; }
+    const at = location(), key = keyOf(at), started = Date.now();
+    this.key = key;
+    this.pollAt = started + POLL;
+    this.loading = true;
+    this.dirty = false;
+    cx.spawn(async (cx) => {
+      try {
+        if (!at.cwd) { this.root = null; this.files = NONE; this.error = "No folder"; return; }
+        const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: at.cwd, on: at.on });
+        if (top.code !== 0) { this.root = null; this.files = NONE; this.error = "Not a git repository"; return; }
+        const root = top.stdout.replace(/\r?\n$/, "");
+        const out = await git.must(git.read(root, at.on, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]));
+        const branch = await git.read(root, at.on, ["branch", "--show-current"]);
+        if (root !== this.root || at.on !== this.on) { this.message = ""; this.input.set_value(""); this.folded = new Set(); }
+        this.root = root;
+        this.on = at.on;
+        this.branch = branch.stdout.trim();
+        this.files = parseStatus(out);
+        this.error = null;
+        this.watch(root, at.on, cx);
+      } catch (e) {
+        this.error = git.message(e);
+      } finally {
+        const now = Date.now();
+        this.loading = false;
+        this.nextAt = now + Math.min(60000, 300 + 3 * (now - started));
+        this.pollAt = now + Math.max(POLL, 5 * (now - started));
+        if (this.again) { this.again = false; this.refresh(cx); }
+        cx.notify();
+      }
+    });
+  }
+
+  async act(cx, work, failed) {
+    if (this.busy) return false;
+    this.busy = true;
+    cx.notify();
+    try { await work(); return true; }
+    catch (e) { notify({ title: failed, body: git.message(e), level: "error" }); return false; }
+    finally { this.busy = false; this.refresh(cx); cx.notify(); }
+  }
+
+  move(files, stage, cx) {
+    const { root, on } = this, paths = files.map((f) => f.path);
+    if (!paths.length) return;
+    cx.spawn((cx) => this.act(cx, async () => {
+      await (stage ? git.stage : git.unstage)(root, on, paths);
+      git.changed(root, on);
+    }, stage ? "Couldn't stage it" : "Couldn't unstage it"));
+  }
+
+  commit(cx) {
+    const text = this.message.trim(), { root, on, files } = this;
+    const count = files.staged.length || files.changes.length;
+    if (!text || !root || !count || this.busy) return;
+    if (files.conflicts.length) return notify({ title: "Couldn't commit", body: "Stage the files in conflict first", level: "error" });
+    cx.spawn(async (cx) => {
+      const done = await this.act(cx, async () => { await git.commit(root, on, text, !files.staged.length); git.changed(root, on); }, "Couldn't commit");
+      if (done && this.root === root) { this.message = ""; this.input.set_value(""); cx.notify(); }
+    });
+  }
+
+  group(title, name, files, t, out) {
+    if (!files.length) return;
+    const key = `#${name}`, open = !this.folded.has(key), hot = this.hot === key;
+    const tracked = files.filter((f) => !f.untracked);
+    out.push(h_flex().id(`sc-${key}`).h(ROW).flex_none().px(6).gap(6).items_center().rounded(6).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).on_hover((on, cx) => this.hover(key, on, cx)).on_click((_e, cx) => this.fold(key, cx))
+      .child(glyph(open ? "chevron-down" : "chevron-right").size(12).flex_none().text_color(t.dim))
+      .child(div().flex_1().min_w(0).truncate().font_medium().child(title))
+      .when(hot && name === "changes" && tracked.length > 0, (e) => e.child(iconButton("sc-discard-all", "discard", "Discard all changes (new files stay)", t, () => askDiscard(this.id, this.root, this.on, tracked))))
+      .when(hot && name !== "conflicts", (e) => e.child(name === "staged"
+        ? iconButton("sc-unstage-all", "minus", "Unstage all", t, (cx) => this.move(files, false, cx))
+        : iconButton("sc-stage-all", "plus", "Stage all", t, (cx) => this.move(files, true, cx))))
+      .child(div().flex_none().px(6).rounded(8).bg(t.raised).text_size(11).text_color(t.muted).child(String(files.length))));
+    if (!open) return;
+    for (const row of treeRows(files, this.folded, name)) out.push(row.dir ? this.folderRow(row, t) : this.fileRow(row, t));
+  }
+
+  folderRow(row, t) {
+    return h_flex().id(`sc-${row.key}/`).h(ROW).flex_none().pl(14 + row.depth * 12).pr(8).gap(6).items_center().rounded(6).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.fold(row.key, cx))
+      .child(glyph(row.open ? "chevron-down" : "chevron-right").size(12).flex_none().text_color(t.dim))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(row.name));
+  }
+
+  fileRow({ name, file, depth, key }, t) {
+    const shown = shared(`${MOD}.open`)?.[spaces().find((s) => s.active)?.id];
+    const picked = shown?.root === this.root && shown.path === file.path && shown.group === file.group;
+    const hot = this.hot === key, { root, on } = this, color = statusColor(t, file.status);
+    return h_flex().id(`sc-${key}`).h(ROW).flex_none().pl(14 + depth * 12).pr(8).gap(6).items_center().rounded(6).cursor_pointer()
+      .when(picked, (e) => e.bg(t.selected)).when(!picked, (e) => e.hover((s) => s.bg(t.hover)))
+      .on_hover((over, cx) => this.hover(key, over, cx)).on_click(() => git.openDiff(root, on, file))
+      .child(image(fileIcon(file.path)).size(15).flex_none())
+      .child(div().flex_1().min_w(0).truncate().when(file.status === "D", (e) => e.line_through().text_color(t.muted)).child(name))
+      .when(hot && this.editor && file.status !== "D", (e) => e.child(iconButton(`sc-open-${key}`, "open", "Open in the editor", t, () => git.openInEditor(root, on, file.path))))
+      .when(hot && file.group === "changes", (e) => e.child(iconButton(`sc-discard-${key}`, "discard", file.untracked ? "Delete this new file" : "Discard changes", t, () => askDiscard(this.id, root, on, [file]))))
+      .when(hot, (e) => e.child(file.group === "staged"
+        ? iconButton(`sc-unstage-${key}`, "minus", "Unstage", t, (cx) => this.move([file], false, cx))
+        : iconButton(`sc-stage-${key}`, "plus", "Stage", t, (cx) => this.move([file], true, cx))))
+      .child(div().id(`sc-mark-${key}`).w(14).flex_none().text_right().text_size(11.5).text_color(color).tooltip(statusWord[file.status] ?? "Changed").child(file.status));
+  }
+
+  hover(key, over, cx) {
+    const next = over ? key : this.hot === key ? null : this.hot;
+    if (next === this.hot) return;
+    this.hot = next;
+    cx.notify();
+  }
+
+  fold(key, cx) {
+    if (!this.folded.delete(key)) this.folded.add(key);
+    cx.notify();
+  }
+
+  take(cx) {
+    const change = shared(`${MOD}.changed`);
+    if (change && change.at !== this.seen) { this.seen = change.at; this.dirty = true; this.nextAt = 0; }
+    const r = shared(`${MOD}.discard`);
+    if (!r || r.owner !== this.id || r.at === this.taken) return;
+    this.taken = r.at;
+    cx.spawn(async (cx) => { await cx.sleep(0); await this.act(cx, () => git.discard(r.root, r.on, r.files), "Couldn't discard it"); });
+  }
+
+  render(cx) {
+    this.take(cx);
+    const t = theme(), { conflicts, staged, changes, limited } = this.files, bare = props()?.bare === true;
+    const count = staged.length || changes.length, rows = [];
+    const enabled = Boolean(this.message.trim() && this.root && count && !this.busy);
+    this.group("Conflicts", "conflicts", conflicts, t, rows);
+    this.group("Staged changes", "staged", staged, t, rows);
+    this.group("Changes", "changes", changes, t, rows);
+    const label = this.busy ? "Working…" : staged.length ? `Commit ${count} staged` : count ? `Commit all ${count}` : "Commit";
+    return v_flex().id("source-control").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13).track_focus(this.handle)
+      .when(!bare, (e) => e.rounded(10).bg(t.background).border_1().border_color(t.border))
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape" || !this.typing) return;
+        this.handle.focus();
+        cx.stop_propagation();
+      })
+      .child(h_flex().h(bare ? 32 : 42).flex_none().px(14).gap(8).items_center().text_size(12.5)
+        .child(div().font_medium().child("Changes"))
+        .child(div().flex_1().min_w(0).truncate().text_right().text_color(t.dim).child(this.branch ?? ""))
+        .child(iconButton("sc-refresh", "refresh", "Refresh", t, (cx) => this.refresh(cx))))
+      .child(v_flex().flex_none().px(10).pb(8).gap(6)
+        .child(div().id("sc-message").h(32).px(10).flex().items_center().rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text()
+          .child(Input.new(this.input).h_full().text_size(12.5).text_color(t.foreground)))
+        .child(div().id("sc-commit").h(30).flex().items_center().justify_center().gap(6).rounded(8).bg(enabled ? t.solid : t.raised)
+          .text_color(enabled ? t.solid_foreground : t.dim).text_size(12.5).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(label)))
+      .child(div().flex_1().min_h(0).relative().border_t(1).border_color(t.border)
+        .child(v_flex().id("sc-list").absolute().inset_0().overflow_y_scroll().p(6).children(rows)
+          .when(!rows.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error ?? (this.root ? "No changes" : "Loading changes…")))))
+        .child(Scrollbar.vertical("sc-list").absolute().inset_0()))
+      .when(limited, (e) => e.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 2,000 changes")));
+  }
+}
