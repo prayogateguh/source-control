@@ -8,7 +8,7 @@ import { fileIcon, iconButton, language, statusColor, statusWord } from "./ui.js
 
 const { MOD } = git;
 const MOST_LINES = 12000, NARROW = 560, MIDDLE = 50, SPARE = 8;
-const keyOf = (o) => JSON.stringify([o.root, o.on, o.path, o.group]);
+const keyOf = (o) => JSON.stringify([o.root, o.on, o.path, o.group, ...(o.group === "commit" ? [o.hash] : [])]);
 const linesIn = (n, one = "line", many = "lines") => `${n} ${n === 1 ? one : many}`;
 
 function hatch(color) {
@@ -80,6 +80,11 @@ export class Diff {
 
   async sides(doc) {
     const { root, on, path, group } = doc;
+    if (group === "commit") {
+      const left = doc.status === "A" || !doc.parent ? null : await git.must(git.read(root, on, ["show", "--no-textconv", `${doc.parent}:${path}`]));
+      const right = doc.status === "D" ? null : await git.must(git.read(root, on, ["show", "--no-textconv", `${doc.hash}:${path}`]));
+      return { entry: null, left, right };
+    }
     const entry = await git.indexEntry(root, on, path).catch(() => null);
     const left = doc.untracked ? null : await git.show(root, on, group === "staged" ? `HEAD:${path}` : group === "conflicts" ? `:2:${path}` : `:${path}`);
     const right = group === "staged" ? await git.show(root, on, `:${path}`) : await readTextFile(git.join(root, path), { on });
@@ -88,6 +93,7 @@ export class Diff {
 
   load(doc, cx, first = false) {
     if (doc.loading) { doc.again = true; return; }
+    if (doc.group === "commit" && doc.ready) return;
     doc.loading = true;
     cx.spawn(async (cx) => {
       try {
@@ -109,7 +115,7 @@ export class Diff {
         doc.leftRaw = left;
         doc.leftEol = leftEol;
         doc.left = splitLines(left === null ? null : toLf(left, leftEol === "mixed" ? "lf" : leftEol));
-        doc.readonly = doc.group === "staged" ? "Staged version" : right === null && !keep ? "Deleted" : doc.on ? "On another machine: read-only"
+        doc.readonly = doc.group === "commit" ? "Commit" : doc.group === "staged" ? "Staged version" : right === null && !keep ? "Deleted" : doc.on ? "On another machine: read-only"
           : entry?.mode === "120000" ? "Link: read-only" : doc.eol === "mixed" ? "Mixed line endings: read-only" : null;
         let text = right === null ? null : toLf(right, eol === "mixed" ? "lf" : eol);
         if (draft && !doc.readonly) {
@@ -146,7 +152,7 @@ export class Diff {
 
   recheck(cx) {
     const doc = this.doc;
-    if (!doc?.ready || doc.loading || doc.saving || doc.group === "staged" || doc.on) return;
+    if (!doc?.ready || doc.loading || doc.saving || doc.group === "staged" || doc.group === "commit" || doc.on) return;
     doc.loading = true;
     cx.spawn(async (cx) => {
       let moved = false;
@@ -460,15 +466,15 @@ export class Diff {
       .child(image(fileIcon(doc.path)).size(15).flex_none())
       .child(div().id("sc-title").flex_none().max_w(340).truncate().font_medium().tooltip(path).child(name))
       .when(Boolean(doc.dirty), (e) => e.child(div().id("sc-dirty").size(8).flex_none().rounded(4).bg(t.foreground).tooltip("Not saved yet (⌘S)")))
-      .child(div().flex_none().text_size(11.5).text_color(statusColor(t, doc.status)).child(staged ? "Staged" : statusWord[doc.status] ?? ""))
+      .child(div().flex_none().text_size(11.5).text_color(statusColor(t, doc.status)).child(staged ? "Staged" : doc.group === "commit" ? `${statusWord[doc.status] ?? "Changed"} in ${doc.short}` : statusWord[doc.status] ?? ""))
       .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(dir))
       .when(doc.ready && !doc.blocked, (e) => e.child(div().flex_none().text_color(t.muted).child(blocks ? linesIn(blocks, "change", "changes") : "No changes")))
       .child(iconButton("sc-prev", "up", "Previous change (⌥⇧F5)", t, (cx) => this.step(-1, cx), { enabled: blocks > 0 }))
       .child(iconButton("sc-next", "down", "Next change (⌥F5)", t, (cx) => this.step(1, cx), { enabled: blocks > 0 }))
       .child(iconButton("sc-columns", "columns", this.beside ? "Hide the old version" : "Show the old version", t, (cx) => { this.beside = !this.beside; cx.notify(); }))
-      .when(Boolean(this.editor) && doc.disk !== null, (e) => e.child(iconButton("sc-edit", "open", "Open in the editor", t, () => git.openInEditor(doc.root, doc.on, doc.path))))
+      .when(Boolean(this.editor) && doc.disk !== null, (e) => e.child(iconButton("sc-edit", "open", doc.group === "commit" ? "Open the file as it is now" : "Open in the editor", t, (cx) => git.openIfThere(cx, doc.root, doc.on, doc.path))))
       .when(doc.group === "changes", (e) => e.child(iconButton("sc-discard", "discard", doc.untracked ? "Delete this new file" : "Discard all changes in this file", t, () => askDiscard(this.id, doc.root, doc.on, [{ path: doc.path, untracked: doc.untracked }]), { enabled: blocks > 0 || doc.untracked })))
-      .child(iconButton("sc-stage", staged ? "minus" : "plus", staged ? "Unstage this file" : "Stage this file", t, (cx) => this.stageFile(cx)))
+      .when(doc.group !== "commit", (e) => e.child(iconButton("sc-stage", staged ? "minus" : "plus", staged ? "Unstage this file" : "Stage this file", t, (cx) => this.stageFile(cx))))
       .when(!doc.readonly && Boolean(doc.ready), (e) => e.child(iconButton("sc-save", "check", "Save (⌘S)", t, (cx) => this.save(cx), { enabled: Boolean(doc.dirty) })));
   }
 
