@@ -11,6 +11,8 @@ A mod for the [Herdr](https://herdr.dev) app that turns the Changes panel into a
 - Open, discard, stage or unstage whole files from the list.
 - Undo your last discard. New files go to the Trash.
 - Commit from the panel.
+- Browse the branch's commits. Expand one to see its files, and click a file to see what that commit changed.
+- Fetch, pull and push. Push asks first.
 - Unsaved edits are kept when you switch files. If a file changes on disk while you edit it, the mod asks which version to keep.
 
 ## Install
@@ -42,15 +44,16 @@ To go back, change that block's mod to `changes` again.
 
 - **With nothing staged, Commit takes every change**, new files included. The button says how many files it will commit.
 - Reverting one change saves the file at once, unless it already had unsaved edits.
+- Pull only fast-forwards. If both sides have new commits, git refuses and the mod shows its message.
 - Only the last discard can be undone, and only until Herdr restarts.
 - The cursor and a selection can't cross a hatched gap on the right side.
-- Staged versions, deleted files, links, files with mixed line endings and files on other machines are read-only.
+- Commits, staged versions, deleted files, links, files with mixed line endings and files on other machines are read-only.
 - Binary files and files over 12,000 lines aren't shown.
 - "Open in the editor" needs the `file-editor` mod from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools).
 
 Built and tried on Herdr 0.1.21 for macOS. New files can be discarded only on a Mac.
 
-The mod runs `git`, `sh` and `/usr/bin/trash`, and reads and writes files in the repository you're working in. It makes no network requests itself, but a commit runs your repository's own git hooks.
+The mod runs `git`, `sh`, `test` and `/usr/bin/trash`, and reads and writes files in the repository you're working in. It reaches the network only through git, when you fetch, pull or push. A commit or a push also runs your repository's own git hooks.
 
 ## Development
 

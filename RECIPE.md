@@ -1,6 +1,6 @@
 # Source Control
 
-Click a changed file and it opens as a side-by-side diff you can type in. The Changes panel lists staged and unstaged files as a tree, with buttons to open, discard, stage and commit. In the diff, the old version is on the left, the live file is on the right, and every change has its own revert and stage button between the two.
+Click a changed file and it opens as a side-by-side diff you can type in. The Changes panel lists staged and unstaged files as a tree, with buttons to open, discard, stage and commit. Below it, a Commits section lists the branch's history. In the diff, the old version is on the left, the live file is on the right, and every change has its own revert and stage button between the two.
 
 ![Source Control](preview.png)
 
@@ -12,6 +12,13 @@ Click a changed file and it opens as a side-by-side diff you can type in. The Ch
 - A commit message field, 32 px high, and under it a full-width button, 30 px high. Its label says what it will do: "Commit 3 staged" when anything is staged, "Commit all 5" when nothing is.
 - The list, in 26 px rows: "Conflicts", "Staged changes" and "Changes", each with a count. A group with no files isn't shown. Files sit in a tree, and folders with a single child share one row (`src/main/classes`).
 - A file row has a colored file icon, the name and a status letter: M, A, D, U for a new file, `!` for a conflict. A deleted file's name is struck through.
+
+**Commits**, the lower half of the panel; folded, only its 32 px header stays:
+
+- The header: a chevron, "Commits", and push, pull and fetch buttons.
+- A line with a cloud: "Up to date with origin", "2 to push, 1 to pull", "Not on origin yet" or "No remote", then when it was last fetched.
+- A 26 px row per commit: a chevron, a 16 px circle with the author's initial in a color of their own, an up arrow if it isn't pushed, a cloud chip with the remote's name on the commit the remote is at, the subject, then "You, 2 days ago" in dim 11 px text.
+- Under an open commit, its files: icon, name, folder in dim text, status letter.
 
 **The diff**, in its own tab named "Changes":
 
@@ -33,6 +40,10 @@ Agent statuses (working, blocked, done, idle) aren't shown. The panel follows th
 - **Stage a change:** stages only that change. In a staged file's diff the button is a minus and unstages it.
 - **Discard:** asks first. Enter confirms, Escape cancels. A notification then offers undo for 12 seconds; the palette entry "Source Control: Undo Discard" works after that. New files go to the Trash.
 - **Commit:** takes the staged files only. With nothing staged it takes every change, new files included.
+- **Click a commit:** shows or hides its files. Click one of them for a read-only diff against the commit's first parent; the header says "Modified in d9e3d7c".
+- **Hover a commit:** copy its hash, or open it on the web when the remote is on GitHub, GitLab or Bitbucket and the commit is pushed.
+- **Push** asks first and says how many commits go where. A branch that isn't on the remote yet is published. **Pull** only fast-forwards. A refusal from git shows as a notification.
+- 50 commits show at first; "Show more commits" adds 50. Whether the section is folded is remembered.
 - **The file changes on disk during an edit:** a bar offers "Use the file on disk" or "Save my version". Nothing is overwritten before the person picks.
 - `alt-f5` and `alt-shift-f5` go to the next and previous change.
 
@@ -46,7 +57,7 @@ One mod, `source-control`, with `"place": "none"`. It draws one of three views, 
 | --- | --- |
 | `{ "bare": true }`, or none | the panel; `bare` drops its own frame |
 | `{ "view": "diff", "space": <id> }` | the diff; the panel opens this itself |
-| `{ "confirm": { ... } }` | the discard dialog; opened with `openOverlay` |
+| `{ "confirm": { ... } }` | the discard and push dialogs; opened with `openOverlay` |
 
 To show it, put the panel where the built-in `changes` mod is in the layout: `{ "mod": "source-control", "props": { "bare": true } }`. Merge `keys.json` into the person's keys.
 
@@ -55,14 +66,16 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 | `main.js` | picks the view |
 | `panel.js` | the list and the commit box |
 | `diff.js` | the editable diff |
-| `confirm.js` | the discard dialog |
+| `commits.js` | the Commits section |
+| `confirm.js` | the discard and push dialogs |
 | `lines.js` | line diff, row layout, revert, line endings; no Herdr imports |
+| `log.js` | reads `git log` and branch output, ages, web links; no Herdr imports |
 | `status.js` | reads `git status`, builds the tree |
 | `git.js` | every git call, discard and undo |
 | `ui.js` | icons, colors, languages, buttons |
 | `test/` | `node --test mods/source-control/test/` |
 
-**Programs it runs:** `git`, `sh` (to pass file contents to git and to undo a discard) and `/usr/bin/trash` (new files, macOS only). It doesn't reach the network itself, though a commit runs the repository's own git hooks.
+**Programs it runs:** `git`, `sh` (to pass file contents to git, to undo a discard and to read when the last fetch was), `test` (is a file still there) and `/usr/bin/trash` (new files, macOS only). It reaches the network only through git, on fetch, pull and push. A commit or a push also runs the repository's own git hooks.
 
 **Files it touches:** it reads and writes files in the repository of the focused pane, and its git index.
 
@@ -82,6 +95,8 @@ How the diff is drawn: the native `Editor` is transparent, so the bands and hatc
 - An editor can scroll past its last line by half its own height, so one as tall as its text still scrolls inside itself and the text slides off the bands. Make it more than twice as tall as its text and clip the rest; then the wheel scrolls the shared area.
 - Editors at full height don't scroll to the cursor, so move the shared scroll area yourself.
 - "Changes" compares the index with the file, and "Staged changes" compares HEAD with the index. Comparing HEAD with the file shows wrong changes for half-staged files.
+- Push with an explicit branch and target, so a `push.default` setting can't send more than the dialog says.
+- Remote addresses can hold a password. Build web links from the host and path only.
 - Keep CRLF line endings when saving and when staging one change.
 - Before a discard, keep the old bytes (`git hash-object -w`). On undo, skip a file that changed since.
 - Herdr writes `gpui-kit.d.ts` and `jsconfig.json` into the mod folder, so ignore both in git.
@@ -89,7 +104,7 @@ How the diff is drawn: the native `Editor` is transparent, so the bands and hatc
 Limits:
 
 - The cursor and a selection can't cross a hatched gap on the right side.
-- Staged versions, deleted files, links, files with mixed line endings and files on other machines are read-only.
+- Commits, staged versions, deleted files, links, files with mixed line endings and files on other machines are read-only.
 - Binary files and files over 12,000 lines aren't shown. The list stops at 2,000 changes.
 - A very large rewrite shows as one big change.
 - Only the last discard can be undone, and only until Herdr restarts.
@@ -109,3 +124,5 @@ Built and tried on Herdr 0.1.21 for macOS.
 - Editing a file elsewhere while it has unsaved edits brings up the bar, and saving doesn't overwrite it.
 - A CRLF file is still CRLF after an edit and a save.
 - With something staged, a commit contains only that.
+- Opening a commit lists the same files as `git show --name-status`, the first commit of a repository too.
+- After a local commit the section says "1 to push"; after the push, "Up to date with origin".
