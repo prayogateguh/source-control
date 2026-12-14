@@ -14,6 +14,7 @@ A mod for the [Herdr](https://herdr.dev) app that turns the Changes panel into a
 - Commit from the panel.
 - Click the branch name to switch to another branch, local or remote. Type a new name to create a branch from the current one. It stays on your computer until you click Publish branch.
 - Browse the branch's commits. Expand one to see its files, and click a file to see what that commit changed.
+- Drag the line above Commits to resize it. Double-click the line to go back to half.
 - Step through a file's history with the previous and next revision buttons above the diff. Renames are followed.
 - Fetch, pull and push. Push asks first.
 - Unsaved edits are kept when you switch files. If a file changes on disk while you edit it, the mod asks which version to keep.

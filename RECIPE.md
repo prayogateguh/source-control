@@ -13,7 +13,7 @@ Click a changed file and it opens as a side-by-side diff you can type in. The Ch
 - The list, in 26 px rows: "Conflicts", "Staged changes" and "Changes", each with a count. A group with no files isn't shown. Files sit in a tree, and folders with a single child share one row (`src/main/classes`).
 - A file row has a colored file icon, the name and a status letter: M, A, D, U for a new file, `!` for a conflict. A deleted file's name is struck through.
 
-**Commits**, the lower half of the panel; folded, only its 32 px header stays:
+**Commits**, the lower half of the panel until its top edge is dragged; folded, only its 32 px header stays:
 
 - The header: a chevron, "Commits", and push, pull and fetch buttons.
 - A line with a cloud: "Up to date with origin", "2 to push, 1 to pull", "Not on origin yet" or "No remote", then when it was last fetched. A branch that isn't on the remote has a "Publish branch" button there instead of the time.
@@ -47,6 +47,7 @@ Agent statuses (working, blocked, done, idle) aren't shown. The panel follows th
 - **Push** asks first and says how many commits go where. A branch that isn't on the remote yet is published, with its upstream set: from the push button, "Publish branch" or the cloud beside the branch name, which shows even when Commits is folded. A new branch is never published by itself. **Pull** only fast-forwards. A refusal from git shows as a notification.
 - **Errors from git** are put in plain words, at most a few lines: "60 new files here would be overwritten: a.js, b.js and 58 more. Commit, stash or discard them first." The same goes for a wrong account, no connection, a rejected push and a branch open in another worktree. Anything else shows git's own words, cut to five lines.
 - 50 commits show at first; "Show more commits" adds 50. Whether the section is folded is remembered.
+- **Drag the top edge of Commits** (a 6 px strip that only changes the pointer) to resize it; double-click it to go back to half. Both lists keep at least 84 px. The share of the height is remembered.
 - **The file changes on disk during an edit:** a bar offers "Use the file on disk" or "Save my version". Nothing is overwritten before the person picks.
 - **Keys**, while the panel or the diff has the keyboard: `cmd-s` saves, `alt-f5` and `alt-shift-f5` go to the next and previous change, `alt-f6` and `alt-shift-f6` to the next and previous revision, and `cmd-shift-b` opens the branch list in the middle of the window.
 - **Command palette:** "Source Control: Switch Branch", "Previous Revision", "Next Revision" and "Undo Discard".
@@ -78,7 +79,7 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 | `log.js` | reads `git log`, branch and branch list output, ages, web links; no Herdr imports |
 | `revisions.js` | finds the revision before and after the one shown; no Herdr imports |
 | `longlist.js` | a scrolling list that draws only the rows near the ones on screen |
-| `rows.js` | works out which rows those are; no Herdr imports |
+| `rows.js` | works out which rows those are, and the height Commits gets; no Herdr imports |
 | `status.js` | reads `git status`, builds the tree |
 | `git.js` | every git call, discard and undo |
 | `errors.js` | puts git's errors in plain words; no Herdr imports |
