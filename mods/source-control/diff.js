@@ -8,7 +8,7 @@ import { diffLines, eolOf, fromLf, layoutRows, lineOf, lineStart, replaceHunk, r
 import { fileIcon, iconButton, language, statusColor, statusWord } from "./ui.js";
 
 const { MOD } = git;
-const MOST_LINES = 12000, NARROW = 560, MIDDLE = 50, SPARE = 8;
+const MOST_LINES = 12000, NARROW = 560, MIDDLE = 50, SPARE = 8, FRESH = 10000;
 const ADDED = "#2ea043", REMOVED = "#f85149", LINE = "4d", NUMBER = "40";
 const keyOf = (o) => JSON.stringify([o.root, o.on, o.path, o.group, ...(o.group === "commit" ? [o.hash, o.from] : [])]);
 const paletteOf = () => { const t = theme(); return [t.foreground, t.muted, t.dim, t.ansi1, t.ansi2, t.ansi3, t.ansi4, t.ansi5, t.ansi6].join(); };
@@ -50,6 +50,7 @@ export class Diff {
     try { this.drafts = new Map(JSON.parse(localStorage.getItem("drafts") ?? "[]")); } catch { this.drafts = new Map(); }
     git.installed("file-editor").then((yes) => { this.editor = yes; });
     this.follow(cx);
+    this.ask(cx);
     cx.timer.every(150, (cx) => { this.recolor(cx); this.chase(cx); this.take(cx); });
     cx.timer.every(2000, (cx) => { if (window()?.active !== false) this.recheck(cx); });
     cx.spawn(async (cx) => {
@@ -62,6 +63,22 @@ export class Diff {
         if (command === "prev-revision") this.turn(this.doc?.around?.previous);
         if (command === "undo-discard") await git.undoDiscard().catch((e) => notify({ title: "Couldn't undo the discard", body: explain(git.message(e)), level: "error" }));
       }
+    });
+  }
+
+  ask(cx) {
+    const asked = shared(`${MOD}.history`)?.[this.space];
+    if (!asked || asked.at === this.askedAt) return;
+    this.askedAt = asked.at;
+    if (Date.now() - asked.at > FRESH) return;
+    this.none = "Loading…";
+    cx.spawn(async (cx) => {
+      try { await git.openLatest(asked); }
+      catch (e) {
+        this.none = `No history for “${git.base(asked.path)}”. ${explain(git.message(e))}`;
+        if (this.doc) notify({ title: `No history for “${git.base(asked.path)}”`, body: explain(git.message(e)) });
+      }
+      cx.notify();
     });
   }
 
@@ -427,14 +444,15 @@ export class Diff {
   }
 
   take(cx) {
-    const open = shared(`${MOD}.open`)?.[this.space], change = shared(`${MOD}.changed`), r = shared(`${MOD}.discard`);
-    const waiting = (open && open.at !== this.openedAt) || (change && change.at !== this.seen) || (r && r.owner === this.id && r.at !== this.taken);
+    const open = shared(`${MOD}.open`)?.[this.space], asked = shared(`${MOD}.history`)?.[this.space], change = shared(`${MOD}.changed`), r = shared(`${MOD}.discard`);
+    const waiting = (asked && asked.at !== this.askedAt) || (open && open.at !== this.openedAt) || (change && change.at !== this.seen) || (r && r.owner === this.id && r.at !== this.taken);
     if (!waiting || this.taking) return;
     this.taking = true;
     cx.spawn(async (cx) => { await cx.sleep(0); this.taking = false; this.handleRequests(cx); cx.notify(); });
   }
 
   handleRequests(cx) {
+    this.ask(cx);
     this.follow(cx);
     const doc = this.doc, change = shared(`${MOD}.changed`);
     if (doc && change && change.at !== this.seen) {
@@ -533,7 +551,7 @@ export class Diff {
     const root = v_flex().id("sc-diff").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13).track_focus(this.handle)
       .on_size_change((s, cx) => { this.width = s.width / (Number(settings()?.zoom) || 1); cx.notify(); });
     const say = (text) => div().flex_1().flex().items_center().justify_center().p(24).text_color(t.dim).child(text);
-    if (!doc) return root.child(say("Pick a file under Changes"));
+    if (!doc) return root.child(say(this.none ?? "Pick a file under Changes"));
     root.child(this.header(t));
     if (doc.missed && doc.dirty) root.child(this.notice(t));
     if (doc.blocked) return root.child(say(doc.blocked));

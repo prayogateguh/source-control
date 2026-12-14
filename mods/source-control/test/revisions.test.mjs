@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { revisions } from "../revisions.js";
+import { latest, revisions } from "../revisions.js";
 
 function repo() {
   const dir = mkdtempSync(join(tmpdir(), "source-control-"));
@@ -79,6 +79,27 @@ test("a deleted file, a merge and a file with no history", async () => {
     const fresh = await revisions(run, { path: "new.txt", group: "changes", status: "U", untracked: true });
     assert.deepEqual([fresh.previous, fresh.next], [null, null]);
     assert.equal(await revisions(run, { path: "new.txt", group: "changes", status: "U" }, fresh), fresh);
+  } finally { done(); }
+});
+
+test("the latest change is the one on disk, then the staged one, then the last commit", async () => {
+  const { git, run, put, save, done } = repo();
+  try {
+    put("a.txt", body);
+    save("first");
+    put("a.txt", `${body}eight\n`);
+    save("second");
+    put("b.txt", "b\n");
+    save("unrelated");
+    assert.equal(name(await latest(run, "a.txt")), "M second");
+    put("a.txt", `${body}nine\n`);
+    git("add", "-A");
+    assert.equal(name(await latest(run, "a.txt")), "staged");
+    put("a.txt", `${body}ten\n`);
+    assert.equal(name(await latest(run, "a.txt")), "changes");
+    put(".gitignore", "c.txt\n");
+    put("c.txt", "c\n");
+    assert.equal(await latest(run, "c.txt"), null);
   } finally { done(); }
 });
 

@@ -31,8 +31,15 @@ async function after(run, doc, staged, changes) {
   return first ? inCommit(run, first, doc.path, true) : staged ?? changes;
 }
 
+const STATUS = ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--"];
+
+export async function latest(run, path) {
+  const { changes, conflicts, staged } = parseStatus(await run([...STATUS, path]));
+  return changes[0] ?? conflicts[0] ?? staged[0] ?? before(run, { path, group: "changes", status: "M" }, null);
+}
+
 export async function revisions(run, doc, was) {
-  const [head, status] = await Promise.all([run(["rev-parse", "--verify", "-q", "HEAD"]), run(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--", doc.path])]);
+  const [head, status] = await Promise.all([run(["rev-parse", "--verify", "-q", "HEAD"]), run([...STATUS, doc.path])]);
   const seen = `${doc.status}:${head}${status}`;
   if (was?.seen === seen) return was;
   const now = parseStatus(status), staged = now.staged[0] ?? null, changes = now.changes[0] ?? now.conflicts[0] ?? null;

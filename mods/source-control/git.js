@@ -1,6 +1,6 @@
 import { appHome, exec, notify, panes, readTextFile, run, setShared, shared, spaces, window } from "herdr";
 import { BRANCHES_FORMAT, BRANCH_FORMAT, LOG_FORMAT, parseBranch, parseBranches, parseLog, parseNames } from "./log.js";
-import { revisions } from "./revisions.js";
+import { latest, revisions } from "./revisions.js";
 import { parseTrashed } from "./status.js";
 
 export const MOD = "source-control";
@@ -145,10 +145,21 @@ export async function commitFiles(root, on, { hash, parents }) {
   return parseNames(await must(read(root, on, parents.length ? [...args, parents[0], hash] : [...args, "--root", hash])));
 }
 
-export const around = (doc, was) => revisions(async (args) => {
-  const r = await read(doc.root, doc.on, args);
+const quiet = (root, on) => async (args) => {
+  const r = await read(root, on, args);
   return r.code === 0 ? r.stdout : "";
-}, doc, was);
+};
+
+export const around = (doc, was) => revisions(quiet(doc.root, doc.on), doc, was);
+
+export async function openLatest({ path, on }) {
+  const top = await read(folder(path) || "/", on, ["rev-parse", "--show-toplevel", "--show-prefix"]);
+  if (top.code !== 0) throw new Error("It isn't in a git repository");
+  const [root, prefix = ""] = top.stdout.split("\n");
+  const file = await latest(quiet(root, on), prefix + base(path));
+  if (!file) throw new Error("Git has no earlier version of it");
+  openDiff(root, on, file);
+}
 
 export const branches = async (root, on) => parseBranches(await must(read(root, on, ["for-each-ref", "--sort=-committerdate", BRANCHES_FORMAT, "refs/heads", "refs/remotes"])));
 export const switchTo = ({ root, on, name, remote, create }) => write(root, on, ["switch", ...(create ? ["--no-track", "-c"] : remote ? ["--track"] : ["--no-guess"]), name]);
