@@ -47,19 +47,21 @@ Agent statuses (working, blocked, done, idle) aren't shown. The panel follows th
 - **Push** asks first and says how many commits go where. A branch that isn't on the remote yet is published. **Pull** only fast-forwards. A refusal from git shows as a notification.
 - 50 commits show at first; "Show more commits" adds 50. Whether the section is folded is remembered.
 - **The file changes on disk during an edit:** a bar offers "Use the file on disk" or "Save my version". Nothing is overwritten before the person picks.
-- `alt-f5` and `alt-shift-f5` go to the next and previous change.
+- **Keys**, while the panel or the diff has the keyboard: `cmd-s` saves, `alt-f5` and `alt-shift-f5` go to the next and previous change, `alt-f6` and `alt-shift-f6` to the next and previous revision, and `cmd-shift-b` opens the branch list in the middle of the window.
+- **Command palette:** "Source Control: Switch Branch", "Previous Revision", "Next Revision" and "Undo Discard".
 
 Nothing is animated.
 
 ## Built from
 
-One mod, `source-control`, with `"place": "none"`. It draws one of three views, by its props:
+One mod, `source-control`, with `"place": "none"`. It draws one of four views, by its props:
 
 | Props | View |
 | --- | --- |
 | `{ "bare": true }`, or none | the panel; `bare` drops its own frame |
 | `{ "view": "diff", "space": <id> }` | the diff; the panel opens this itself |
 | `{ "confirm": { ... } }` | the discard and push dialogs; opened with `openOverlay` |
+| `{ "branches": { ... } }` | the branch list; opened with `openOverlay` |
 
 To show it, put the panel where the built-in `changes` mod is in the layout: `{ "mod": "source-control", "props": { "bare": true } }`. Merge `keys.json` into the person's keys.
 
@@ -68,11 +70,11 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 | `main.js` | picks the view |
 | `panel.js` | the list and the commit box |
 | `diff.js` | the editable diff |
-| `branches.js` | the branch list; opened with `openOverlay` and `{ "branches": { ... } }` |
+| `branches.js` | the branch list |
 | `commits.js` | the Commits section |
 | `confirm.js` | the discard and push dialogs |
 | `lines.js` | line diff, row layout, revert, line endings; no Herdr imports |
-| `log.js` | reads `git log` and branch output, ages, web links; no Herdr imports |
+| `log.js` | reads `git log`, branch and branch list output, ages, web links; no Herdr imports |
 | `revisions.js` | finds the revision before and after the one shown; no Herdr imports |
 | `status.js` | reads `git status`, builds the tree |
 | `git.js` | every git call, discard and undo |
@@ -130,4 +132,6 @@ Built and tried on Herdr 0.1.21 for macOS.
 - A CRLF file is still CRLF after an edit and a save.
 - With something staged, a commit contains only that.
 - Opening a commit lists the same files as `git show --name-status`, the first commit of a repository too.
+- Switching to a branch that would overwrite an uncommitted change shows git's message and leaves the branch and the file as they were.
+- Choosing a branch that is only on the remote creates a local one that tracks it.
 - After a local commit the section says "1 to push"; after the push, "Up to date with origin".

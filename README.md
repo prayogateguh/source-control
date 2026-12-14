@@ -41,6 +41,11 @@ To go back, change that block's mod to `changes` again.
 | `cmd-s` | Save the file |
 | `alt-f5` | Next change |
 | `alt-shift-f5` | Previous change |
+| `alt-f6` | Next revision |
+| `alt-shift-f6` | Previous revision |
+| `cmd-shift-b` | Switch branch |
+
+They work while the panel or the diff has the keyboard. Switching branch, both revisions and undoing a discard are in the command palette too, under "Source Control".
 
 ## Good to know
 
