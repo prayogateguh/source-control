@@ -2,7 +2,7 @@
 
 A mod for the [Herdr](https://herdr.dev) app that turns the Changes panel into a source control view like the one in VS Code. Click a changed file to see the old and new version side by side, and edit the new one right there.
 
-![Changed files on the right, and an editable side-by-side diff in the middle](preview.png)
+![Changed files and commits on the right with the branch list open, and an editable side-by-side diff in the middle](preview.png)
 
 ## Features
 
