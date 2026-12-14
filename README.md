@@ -11,6 +11,7 @@ A mod for the [Herdr](https://herdr.dev) app that turns the Changes panel into a
 - Open, discard, stage or unstage whole files from the list.
 - Undo your last discard. New files go to the Trash.
 - Commit from the panel.
+- Click the branch name to switch to another branch, local or remote.
 - Browse the branch's commits. Expand one to see its files, and click a file to see what that commit changed.
 - Step through a file's history with the previous and next revision buttons above the diff. Renames are followed.
 - Fetch, pull and push. Push asks first.
@@ -45,6 +46,7 @@ To go back, change that block's mod to `changes` again.
 
 - **With nothing staged, Commit takes every change**, new files included. The button says how many files it will commit.
 - Reverting one change saves the file at once, unless it already had unsaved edits.
+- Switching branches keeps your uncommitted changes. If they would be overwritten, git refuses and the mod shows its message.
 - Pull only fast-forwards. If both sides have new commits, git refuses and the mod shows its message.
 - Only the last discard can be undone, and only until Herdr restarts.
 - The cursor and a selection can't cross a hatched gap on the right side.
@@ -54,7 +56,7 @@ To go back, change that block's mod to `changes` again.
 
 Built and tried on Herdr 0.1.21 for macOS. New files can be discarded only on a Mac.
 
-The mod runs `git`, `sh`, `test` and `/usr/bin/trash`, and reads and writes files in the repository you're working in. It reaches the network only through git, when you fetch, pull or push. A commit or a push also runs your repository's own git hooks.
+The mod runs `git`, `sh`, `test` and `/usr/bin/trash`, and reads and writes files in the repository you're working in. It reaches the network only through git, when you fetch, pull or push. A commit, a push or a branch switch also runs your repository's own git hooks.
 
 ## Development
 

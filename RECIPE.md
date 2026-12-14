@@ -8,7 +8,7 @@ Click a changed file and it opens as a side-by-side diff you can type in. The Ch
 
 **The panel**, for a narrow column (about 300 to 380 px):
 
-- A header, 32 px when `bare` and 42 px otherwise: "Changes", the branch name in dim text on the right, and a refresh button.
+- A header, 32 px when `bare` and 42 px otherwise: "Changes", a branch button on the right (branch icon, name, chevron; "No branch" when none is checked out), and a refresh button.
 - A commit message field, 32 px high, and under it a full-width button, 30 px high. Its label says what it will do: "Commit 3 staged" when anything is staged, "Commit all 5" when nothing is.
 - The list, in 26 px rows: "Conflicts", "Staged changes" and "Changes", each with a count. A group with no files isn't shown. Files sit in a tree, and folders with a single child share one row (`src/main/classes`).
 - A file row has a colored file icon, the name and a status letter: M, A, D, U for a new file, `!` for a conflict. A deleted file's name is struck through.
@@ -43,6 +43,7 @@ Agent statuses (working, blocked, done, idle) aren't shown. The panel follows th
 - **Click a commit:** shows or hides its files. Click one of them for a read-only diff against the commit's first parent; the header says "Modified in d9e3d7c".
 - **Previous and next revision** (a left and a right chevron) walk one file through: its changes, its staged version, then each commit that touched it, newest first. They follow renames, are dimmed when there is nothing further, and their tooltips name the commit they lead to. Unsaved edits are kept.
 - **Hover a commit:** copy its hash, or open it on the web when the remote is on GitHub, GitLab or Bitbucket and the commit is pushed.
+- **Click the branch name:** a 340 px popup with a search field and the branches: the current one first with a check, then local ones by latest commit, then remote ones that have no local branch, with a cloud. Click one, or use the arrow keys and Enter, to switch to it. A remote one gets a local branch that tracks it. Uncommitted changes come along; if git refuses, its message shows as a notification and nothing changes.
 - **Push** asks first and says how many commits go where. A branch that isn't on the remote yet is published. **Pull** only fast-forwards. A refusal from git shows as a notification.
 - 50 commits show at first; "Show more commits" adds 50. Whether the section is folded is remembered.
 - **The file changes on disk during an edit:** a bar offers "Use the file on disk" or "Save my version". Nothing is overwritten before the person picks.
@@ -67,6 +68,7 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 | `main.js` | picks the view |
 | `panel.js` | the list and the commit box |
 | `diff.js` | the editable diff |
+| `branches.js` | the branch list; opened with `openOverlay` and `{ "branches": { ... } }` |
 | `commits.js` | the Commits section |
 | `confirm.js` | the discard and push dialogs |
 | `lines.js` | line diff, row layout, revert, line endings; no Herdr imports |
@@ -77,7 +79,7 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 | `ui.js` | icons, colors, languages, buttons |
 | `test/` | `node --test mods/source-control/test/` |
 
-**Programs it runs:** `git`, `sh` (to pass file contents to git, to undo a discard and to read when the last fetch was), `test` (is a file still there) and `/usr/bin/trash` (new files, macOS only). It reaches the network only through git, on fetch, pull and push. A commit or a push also runs the repository's own git hooks.
+**Programs it runs:** `git`, `sh` (to pass file contents to git, to undo a discard and to read when the last fetch was), `test` (is a file still there) and `/usr/bin/trash` (new files, macOS only). It reaches the network only through git, on fetch, pull and push. A commit, a push or a branch switch also runs the repository's own git hooks.
 
 **Files it touches:** it reads and writes files in the repository of the focused pane, and its git index.
 
