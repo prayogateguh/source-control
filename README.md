@@ -16,6 +16,7 @@ A mod for the [Herdr](https://herdr.dev) app that turns the Changes panel into a
 - Browse the branch's commits. Expand one to see its files, and click a file to see what that commit changed.
 - Drag the line above Commits to resize it. Double-click the line to go back to half.
 - Step through a file's history with the previous and next revision buttons above the diff. Renames are followed.
+- Start from a file open in the editor too: its ‹ button shows what last changed in it. This needs [a small patch](#previous-revision-in-the-editor).
 - Fetch, pull and push. Push asks first.
 - Unsaved edits are kept when you switch files. If a file changes on disk while you edit it, the mod asks which version to keep.
 
@@ -77,6 +78,16 @@ A second mod in this repository, `mods/find-file`: press `cmd-o`, type part of a
 It lists what git knows in the repository of the focused pane, new files included and ignored files left out. Outside a repository there is nothing to list. Files open in the `file-editor` mod from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools), which it needs. It runs `git` and `test`, and doesn't use the network.
 
 To install it, copy `mods/find-file` to `~/.config/herdr-app/mods/find-file` and add `"cmd-o": "mod.open:find-file"` to `global` in `~/.config/herdr-app/keys.json`. It needs no place in your layout.
+
+## Previous revision in the editor
+
+`patches/file-editor.patch` adds a ‹ button to the toolbar of the `file-editor` mod from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools), next to Wrap. It opens the Changes tab on the file's uncommitted changes, or on the last commit that touched it. From there ‹ and › go through the rest of its history, and "Open in the editor" goes back.
+
+```
+patch -p1 -d ~/.config/herdr-app/mods/file-editor < patches/file-editor.patch
+```
+
+Then merge `keys.json` again for `alt-shift-f6`, which does the same from the keyboard. Updating `file-editor` removes the button, so apply the patch again afterwards. The patch changes files of herdr-powertools, which is under the Apache License 2.0.
 
 ## Development
 
