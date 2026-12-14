@@ -66,6 +66,7 @@ export class Diff {
     const open = shared(`${MOD}.open`)?.[this.space];
     if (!open || open.at === this.openedAt) return;
     this.openedAt = open.at;
+    if (Date.now() - open.at < 3000) cx.timer.after(200, () => this.handle.focus());
     if (this.doc?.key === keyOf(open) && this.doc.ready) { this.doc.status = open.status; return this.recheck(cx); }
     this.stash();
     this.doc = { ...open, key: keyOf(open), ready: false };
