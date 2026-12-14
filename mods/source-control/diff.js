@@ -8,7 +8,9 @@ import { fileIcon, iconButton, language, statusColor, statusWord } from "./ui.js
 
 const { MOD } = git;
 const MOST_LINES = 12000, NARROW = 560, MIDDLE = 50, SPARE = 8;
+const ADDED = "#2ea043", REMOVED = "#f85149", LINE = "4d", NUMBER = "40";
 const keyOf = (o) => JSON.stringify([o.root, o.on, o.path, o.group, ...(o.group === "commit" ? [o.hash, o.from] : [])]);
+const paletteOf = () => { const t = theme(); return [t.foreground, t.muted, t.dim, t.ansi1, t.ansi2, t.ansi3, t.ansi4, t.ansi5, t.ansi6].join(); };
 const linesIn = (n, one = "line", many = "lines") => `${n} ${n === 1 ? one : many}`;
 
 function hatch(color) {
@@ -46,7 +48,7 @@ export class Diff {
     try { this.drafts = new Map(JSON.parse(localStorage.getItem("drafts") ?? "[]")); } catch { this.drafts = new Map(); }
     git.installed("file-editor").then((yes) => { this.editor = yes; });
     this.follow(cx);
-    cx.timer.every(150, (cx) => { this.chase(cx); this.take(cx); });
+    cx.timer.every(150, (cx) => { this.recolor(cx); this.chase(cx); this.take(cx); });
     cx.timer.every(2000, (cx) => { if (window()?.active !== false) this.recheck(cx); });
     cx.spawn(async (cx) => {
       for (;;) {
@@ -202,7 +204,7 @@ export class Diff {
       language: language(this.doc.path), value: text, readonly, line_numbers: false, folding: false, soft_wrap: false,
       ...(family ? { font_family: family } : {}), font_size: this.size(), ...this.doc.indent,
       syntax: {
-        keyword: t.ansi5, string: t.ansi2, "string.escape": t.ansi6, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6, boolean: t.ansi1,
+        keyword: t.ansi5, string: t.ansi2, "string.escape": t.ansi6, comment: t.muted, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6, boolean: t.ansi1,
         variable: t.foreground, operator: t.ansi6, punctuation: t.muted, heading: t.ansi5, list: t.ansi5, code: t.ansi2, quote: t.dim, link: t.ansi4, strong: t.ansi3, emphasis: t.ansi6,
       },
     });
@@ -218,6 +220,7 @@ export class Diff {
 
   build(lines, cx, focus = null) {
     const doc = this.doc;
+    this.palette = paletteOf();
     doc.indent = indentOf((lines.length ? lines : doc.left).join("\n"));
     for (const s of this.segments) s.state.release();
     for (const state of this.old.values()) state.release();
@@ -240,6 +243,12 @@ export class Diff {
       const segment = this.segments.find((s) => { const n = this.countOf(s); if (left < n) return true; left -= n; return false; });
       if (segment) { const at = lineStart(segment.text, left) + focus.column; segment.state.set_selected_range({ start: at, end: at }); segment.state.focus(); }
     }
+  }
+
+  recolor(cx) {
+    if (!this.doc?.ready || this.doc.blocked || !this.layout || this.palette === paletteOf()) return;
+    this.build(this.lines(), cx);
+    cx.notify();
   }
 
   arrange(hunks) {
@@ -437,15 +446,15 @@ export class Diff {
   }
 
   numbers(first, count, t, size, H) {
-    return div().text_right().text_size(size).line_height(`${H}px`).text_color(t.dim).child(Array.from({ length: count }, (_, i) => first + i).join("\n"));
+    return div().text_right().text_size(size).line_height(`${H}px`).text_color(t.muted).child(Array.from({ length: count }, (_, i) => first + i).join("\n"));
   }
 
   column(side, t, size, H, gutter) {
-    const { layout, doc } = this, right = side === "right", color = right ? t.ansi2 : t.ansi1, out = [];
-    const band = (row, count, bg, key) => out.push(div().id(`sc-${side}-${key}`).absolute().left(0).right(0).top(row * H).h(count * H).when(Boolean(bg), (e) => e.bg(bg)).when(!bg, (e) => e.child(hatch(t.dim + "66"))));
+    const { layout, doc } = this, right = side === "right", color = right ? ADDED : REMOVED, out = [];
+    const band = (row, count, bg, key) => out.push(div().id(`sc-${side}-${key}`).absolute().left(0).right(0).top(row * H).h(count * H).when(Boolean(bg), (e) => e.bg(bg + LINE).child(div().absolute().left(0).top(0).w(gutter - 8).h_full().bg(bg + NUMBER))).when(!bg, (e) => e.child(hatch(t.dim + "66"))));
     layout.blocks.forEach((block, i) => {
       const count = right ? block.hunk.bn : block.hunk.an, row = right ? block.rightRow : block.leftRow, gap = right ? block.rightGap : block.leftGap;
-      if (count) band(row, count, color + "2e", `band-${i}`);
+      if (count) band(row, count, color, `band-${i}`);
       if (gap) band(row + count, gap, null, `gap-${i}`);
     });
     const place = (key, row, rows, first, count, state) => out.push(h_flex().id(`sc-${side}-${key}`).absolute().left(0).right(0).top(row * H).h(Math.max(1, rows) * H).items_start()
