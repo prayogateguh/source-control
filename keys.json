@@ -9,5 +9,8 @@
     "alt-f6": "source-control.next-revision",
     "alt-shift-f6": "source-control.prev-revision",
     "cmd-shift-b": "source-control.switch-branch"
+  },
+  "mod:file-editor": {
+    "alt-shift-f6": "file-editor.prev-revision"
   }
 }
