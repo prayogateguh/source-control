@@ -68,16 +68,18 @@ The mod runs `git`, `sh`, `test` and `/usr/bin/trash`, and reads and writes file
 
 ## Find File
 
-A second mod in this repository, `mods/find-file`: press `cmd-o`, type part of a file's name or path, and press Enter to open it.
+A second mod in this repository, `mods/find-file`: press `cmd-p`, type part of a file's name or path, and press Enter to open it. It lists your tabs too, so it takes the place of Herdr's own "Go to…".
 
 - Words can come in any order: `html add` finds `popupCardAdd.html`. Letters in order work too: `pcadd`.
 - Paste a path, whole or from the project's folder. A folder's path lists the files in it.
 - End with `:12` or `:12:5` to go to that line and column.
 - Files you opened lately come first.
+- Type a tab's, space's or agent's name to go to that tab. Tabs are listed above files, and spaces that need you come first. `ctrl-d` closes the selected tab.
+- New tab and New space are in the list, with one New space for each connected machine.
 
-It lists what git knows in the repository of the focused pane, new files included and ignored files left out. Outside a repository there is nothing to list. Files open in the `file-editor` mod from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools), which it needs. It runs `git` and `test`, and doesn't use the network.
+It lists what git knows in the repository of the focused pane, new files included and ignored files left out. Outside a repository it lists only tabs. Files open in the `file-editor` mod from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools), which it needs. It runs `git`, `test` and `hc`, and doesn't use the network.
 
-To install it, copy `mods/find-file` to `~/.config/herdr-app/mods/find-file` and add `"cmd-o": "mod.open:find-file"` to `global` in `~/.config/herdr-app/keys.json`. It needs no place in your layout.
+To install it, copy `mods/find-file` to `~/.config/herdr-app/mods/find-file` and set `"cmd-p": "mod.open:find-file"` in `global` in `~/.config/herdr-app/keys.json`. That key opens Herdr's own picker until then; `mod.open:picker` still does. It needs no place in your layout.
 
 ## Previous revision in the editor
 
