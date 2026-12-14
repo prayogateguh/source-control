@@ -8,7 +8,7 @@ Click a changed file and it opens as a side-by-side diff you can type in. The Ch
 
 **The panel**, for a narrow column (about 300 to 380 px):
 
-- A header, 32 px when `bare` and 42 px otherwise: "Changes", a branch button on the right (branch icon, name, chevron; "No branch" when none is checked out), and a refresh button.
+- A header, 32 px when `bare` and 42 px otherwise: "Changes", a branch button on the right (branch icon, name, chevron; "No branch" when none is checked out), a cloud button with an up arrow while the branch isn't on the remote yet, and a refresh button.
 - A commit message field, 32 px high, and under it a full-width button, 30 px high. Its label says what it will do: "Commit 3 staged" when anything is staged, "Commit all 5" when nothing is.
 - The list, in 26 px rows: "Conflicts", "Staged changes" and "Changes", each with a count. A group with no files isn't shown. Files sit in a tree, and folders with a single child share one row (`src/main/classes`).
 - A file row has a colored file icon, the name and a status letter: M, A, D, U for a new file, `!` for a conflict. A deleted file's name is struck through.
@@ -16,7 +16,7 @@ Click a changed file and it opens as a side-by-side diff you can type in. The Ch
 **Commits**, the lower half of the panel; folded, only its 32 px header stays:
 
 - The header: a chevron, "Commits", and push, pull and fetch buttons.
-- A line with a cloud: "Up to date with origin", "2 to push, 1 to pull", "Not on origin yet" or "No remote", then when it was last fetched.
+- A line with a cloud: "Up to date with origin", "2 to push, 1 to pull", "Not on origin yet" or "No remote", then when it was last fetched. A branch that isn't on the remote has a "Publish branch" button there instead of the time.
 - A 26 px row per commit: a chevron, a 16 px circle with the author's initial in a color of their own, an up arrow if it isn't pushed, a cloud chip with the remote's name on the commit the remote is at, the subject, then "You, 2 days ago" in dim 11 px text.
 - Under an open commit, its files: icon, name, folder in dim text, status letter.
 
@@ -43,8 +43,8 @@ Agent statuses (working, blocked, done, idle) aren't shown. The panel follows th
 - **Click a commit:** shows or hides its files. Click one of them for a read-only diff against the commit's first parent; the header says "Modified in d9e3d7c".
 - **Previous and next revision** (a left and a right chevron) walk one file through: its changes, its staged version, then each commit that touched it, newest first. They follow renames, are dimmed when there is nothing further, and their tooltips name the commit they lead to. Unsaved edits are kept.
 - **Hover a commit:** copy its hash, or open it on the web when the remote is on GitHub, GitLab or Bitbucket and the commit is pushed.
-- **Click the branch name:** a 340 px popup with a search field and the branches: the current one first with a check, then local ones by latest commit, then remote ones that have no local branch, with a cloud. Click one, or use the arrow keys and Enter, to switch to it. A remote one gets a local branch that tracks it. Uncommitted changes come along; if git refuses, its message shows as a notification and nothing changes.
-- **Push** asks first and says how many commits go where. A branch that isn't on the remote yet is published. **Pull** only fast-forwards. A refusal from git shows as a notification.
+- **Click the branch name:** a 340 px popup with a search field and the branches: the current one first with a check, then local ones by latest commit, then remote ones that have no local branch, with a cloud. Click one, or use the arrow keys and Enter, to switch to it. A remote one gets a local branch that tracks it. When the typed name isn't a branch yet, the last row is "Create “name”" with "from main" in dim text; it makes the branch from the current one and switches to it. Spaces become dashes, and a name git doesn't allow isn't offered. Uncommitted changes come along; if git refuses, its message shows as a notification and nothing changes.
+- **Push** asks first and says how many commits go where. A branch that isn't on the remote yet is published, with its upstream set: from the push button, "Publish branch" or the cloud beside the branch name, which shows even when Commits is folded. A new branch is never published by itself. **Pull** only fast-forwards. A refusal from git shows as a notification.
 - 50 commits show at first; "Show more commits" adds 50. Whether the section is folded is remembered.
 - **The file changes on disk during an edit:** a bar offers "Use the file on disk" or "Save my version". Nothing is overwritten before the person picks.
 - **Keys**, while the panel or the diff has the keyboard: `cmd-s` saves, `alt-f5` and `alt-shift-f5` go to the next and previous change, `alt-f6` and `alt-shift-f6` to the next and previous revision, and `cmd-shift-b` opens the branch list in the middle of the window.
@@ -137,4 +137,5 @@ Built and tried on Herdr 0.1.21 for macOS.
 - Opening a commit lists the same files as `git show --name-status`, the first commit of a repository too.
 - Switching to a branch that would overwrite an uncommitted change shows git's message and leaves the branch and the file as they were.
 - Choosing a branch that is only on the remote creates a local one that tracks it.
+- Typing a name that isn't a branch and pressing Enter creates it at the current commit, with uncommitted changes still there and no upstream.
 - After a local commit the section says "1 to push"; after the push, "Up to date with origin".
