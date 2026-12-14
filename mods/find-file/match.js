@@ -57,3 +57,5 @@ export function rootOf(cwd, said) {
   if (!inside) return cwd.replace(/(.)\/+$/, "$1");
   return cwd.endsWith(`/${inside}`) ? cwd.slice(0, -inside.length - 1) : top;
 }
+
+export const within = (folder, path) => path.startsWith(`${folder.replace(/\/+$/, "")}/`);

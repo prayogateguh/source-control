@@ -33,3 +33,12 @@ export function step(rows, at, by) {
   }
   return -1;
 }
+
+export function trail(node, mod) {
+  if (node?.content?.mod === mod) return [node];
+  for (const child of node?.children ?? []) {
+    const rest = trail(child, mod);
+    if (rest) return [node, ...rest];
+  }
+  return null;
+}

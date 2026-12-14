@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { order, parseFiles, parseQuery, rootOf, score } from "../match.js";
+import { order, parseFiles, parseQuery, rootOf, score, within } from "../match.js";
 
 const FILES = [
   "README.md",
@@ -60,4 +60,11 @@ test("the root keeps the spelling of the folder", () => {
   assert.equal(rootOf("/link/app/src/lib", "/real/app\nsrc/lib/\n"), "/link/app");
   assert.equal(rootOf("/link/app", "/real/app\n\n"), "/link/app");
   assert.equal(rootOf("/elsewhere", "/real/app\nsrc/\n"), "/real/app");
+});
+
+test("only a file under the folder that Files shows can be selected there", () => {
+  assert.equal(within("/r/core", "/r/core/a/b.js"), true);
+  assert.equal(within("/r/core/", "/r/core/a.js"), true);
+  assert.equal(within("/r/core", "/r/core-old/a.js"), false);
+  assert.equal(within("/r/core/sub", "/r/core/a.js"), false);
 });

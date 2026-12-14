@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { arrange, fresh, step, tabs } from "../places.js";
+import { arrange, fresh, step, tabs, trail } from "../places.js";
 
 const SPACES = [
   { name: "quiet", tabs: [{ id: "q1", name: "zsh" }] },
@@ -45,4 +45,11 @@ test("the arrows skip titles and go round", () => {
   assert.equal(step(rows, 3, 1), 1);
   assert.equal(step(rows, 1, -1), 3);
   assert.equal(step([], 0, 1), -1);
+});
+
+test("the way to a panel is found through the blocks around it", () => {
+  const files = { id: "files", content: { mod: "file-explorer" } }, stack = { id: "panel-body", type: "stack", children: [files] };
+  const layout = { id: "root", children: [{ id: "sidebar" }, { id: "panel", hidden: true, children: [stack] }] };
+  assert.deepEqual(trail(layout, "file-explorer").map((node) => node.id), ["root", "panel", "panel-body", "files"]);
+  assert.equal(trail(layout, "notes"), null);
 });

@@ -124,10 +124,16 @@ export default class FindFile extends View {
     const { line, column } = this.query();
     cx.spawn(async (cx) => {
       this.error = await files.problem(this.root, this.where.on, row.path);
-      this.opening = false;
-      if (this.error) return cx.notify();
-      closeOverlay(overlay);
+      if (this.error) {
+        this.opening = false;
+        return cx.notify();
+      }
       files.open(this.where, this.root, row.path, line, column);
+      try { await files.reveal(this.where, this.root, row.path, cx); }
+      finally {
+        closeOverlay(overlay);
+        files.focusEditor(this.where.tab);
+      }
     });
   }
 

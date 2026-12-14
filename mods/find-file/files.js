@@ -1,7 +1,9 @@
-import { appHome, exec, focused, panes, readTextFile, run, setShared, shared, spaces } from "herdr";
-import { parseFiles, rootOf } from "./match.js";
+import { appHome, exec, focused, layout, panes, readTextFile, run, setShared, shared, spaces } from "herdr";
+import { parseFiles, rootOf, within } from "./match.js";
+import { trail } from "./places.js";
 
-const EDITOR = "file-editor", RECENT = "find-file.recent", KEEP = 20;
+const EDITOR = "file-editor", EXPLORER = "file-explorer", REVEAL = `${EXPLORER}.reveal`, RECENT = "find-file.recent", KEEP = 20;
+const WAIT = 1500, LOOK = 16;
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 const git = (cwd, on, args) => exec("git", [...READ, ...args], { cwd, on, timeout: 60000 });
 const join = (root, path) => `${root.replace(/\/+$/, "")}/${path}`;
@@ -51,4 +53,30 @@ export function open({ tab, pane, on }, root, path, line, column) {
   setShared(`${EDITOR}.open`, { tab, path: join(root, path), on, at: Date.now(), select: line ? { line, start: at, end: at } : null });
   if (editor) run("pane.focus", { pane: editor.pane });
   else run("pane.split", { pane: beside.pane, direction: "right", mod: EDITOR, props: { tab } });
+}
+
+async function until(cx, done) {
+  for (const end = Date.now() + WAIT; Date.now() < end; await cx.sleep(LOOK)) if (done()) return true;
+  return done();
+}
+
+export async function reveal({ cwd, tab, on }, root, path, cx) {
+  const steps = trail(layout(), EXPLORER), full = join(root, path);
+  if (!steps) return;
+  for (const [i, node] of steps.entries()) {
+    if (node.type === "stack" && node.active !== steps[i + 1].id) run("layout.select", { stack: node.id, child: steps[i + 1].id });
+    if (node.hidden) run("layout.show", { id: node.id });
+  }
+  if (!within(cwd, full) || !(await until(cx, () => shared(`${EDITOR}.shown`)?.[tab]?.path === full))) return;
+  const at = Date.now();
+  setShared(REVEAL, { tab, path: full, on, at });
+  await until(cx, () => shared(REVEAL)?.at !== at);
+  await cx.sleep(LOOK);
+}
+
+export function focusEditor(tab) {
+  const editor = panes().find((p) => p.tab === tab && p.mod === EDITOR);
+  if (!editor) return;
+  run("pane.focus", { pane: editor.pane });
+  run(`${EDITOR}.focus`);
 }

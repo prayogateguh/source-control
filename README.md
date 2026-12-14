@@ -77,6 +77,7 @@ A second mod in this repository, `mods/find-file`: press `cmd-p`, type part of a
 - Paste a path, whole or from the project's folder. A folder's path lists the files in it.
 - End with `:12` or `:12:5` to go to that line and column.
 - Files you opened lately come first.
+- The file you open is selected in the Files panel too, which opens if it was closed. This needs the `file-explorer` mod from herdr-powertools. A file outside the folder that the panel shows can't be selected there.
 - Type a tab's, space's or agent's name to go to that tab. Tabs are listed above files, and spaces that need you come first. `ctrl-d` closes the selected tab.
 - New tab and New space are in the list, with one New space for each connected machine.
 
