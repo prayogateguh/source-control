@@ -1,6 +1,6 @@
 --- a/main.js
 +++ b/main.js
-@@ -38,7 +38,7 @@
+@@ -38,10 +38,11 @@
  // line-up, line-down, duplicate, next-same, next-change, prev-change, search-project.
  import { View, div, svg, image } from "gpui-kit";
  import { v_flex, h_flex, Editor, EditorState, InputState, Input, TextareaState, Textarea, TextView, v_virtual_list, VirtualListScrollHandle, ScrollHandle, Scrollbar } from "gpui-base";
@@ -9,15 +9,27 @@
  import * as edit from "./edit.js";
  import * as diff from "./diff.js";
  import * as remote from "./remote.js";
-@@ -62,6 +62,7 @@
++import { Blame } from "./blame.js";
+ import * as fieldKeys from "./fieldkeys.js";
+ import * as previews from "./preview.js";
+ import * as mediaZoom from "./media-zoom.mjs";
+@@ -62,6 +63,7 @@
  };
  // The diff pane (`git-diff`), which shows a file's history, and what it reads in shared state.
  const DIFF = "git-diff", DIFF_OPEN = "git-diff.open";
-+const SOURCE = "source-control", SOURCE_HISTORY = "source-control.history";
++const SOURCE = "source-control", SOURCE_HISTORY = "source-control.history", BLAME_TICK = 200;
  // The Search panel (`project-search`), and what it reads in shared state (its header).
  const SEARCH = "project-search", ASK = "project-search.toggle-ask";
  // A request older than this was left by a window that closed before it was taken.
-@@ -189,6 +190,7 @@
+@@ -181,6 +183,7 @@
+     this.handle = cx.focus_handle();
+     // Keys that need to win inside native text fields: see fieldkeys.js.
+     fieldKeys.bind(MOD, cx);
++    this.blame = new Blame();
+     this.restore(cx);
+     // Background work: not in a check, which would leave the loop and the timer stranded.
+     if (checking()) return;
+@@ -189,9 +192,11 @@
      });
      // Whether the diff pane is installed: a tab's menu offers a file's history only then.
      cx.spawn(async () => { this.diffThere = await readTextFile(`${appHome()}/mods/${DIFF}/mod.json`).then(text => text != null, () => false); });
@@ -25,7 +37,11 @@
      // A file on another machine is read again when its tab is shown, not on a timer.
      previews.prune();
      cx.timer.every(LOOK_TICK, cx => this.poll(cx));
-@@ -1329,6 +1331,7 @@
++    cx.timer.every(BLAME_TICK, cx => this.blameLine(cx));
+   }
+ 
+   // The timed look at the file shown. Not while Herdr is not the active app; the first tick
+@@ -1329,6 +1334,7 @@
        return;
      }
      if (name === "toggle-pin" || name === "history" || Object.hasOwn(TAB_ACTIONS, name)) return this.tabAction(name, d, cx);
@@ -33,23 +49,34 @@
      if (name === "next-change") return this.change(1, null, cx);
      if (name === "prev-change") return this.change(-1, null, cx);
      if (name === "search-project") {
-@@ -1507,6 +1510,15 @@
+@@ -1507,6 +1513,26 @@
        else run("pane.split", { pane: me.pane, direction: "down", mod: DIFF, props: { tab } });
        cx.notify();
      });
 +  }
 +
-+  earlier(d) {
++  blameLine(cx) {
++    const d = this.doc();
++    if (!this.sourceThere || !d?.state || !d.path || d.preview) return this.blame.look(cx, null);
++    const text = d.text, dirty = d.dirty;
++    if (this.blamedText !== text) { this.blamedText = text; this.blamedTurn = (this.blamedTurn ?? 0) + 1; }
++    const line = text.slice(0, d.state.selected_range().start).split("\n").length;
++    this.blame.look(cx, JSON.stringify([d.id, line, this.blamedTurn, dirty, d.oid]), () => ({
++      cwd: d.path.slice(0, d.path.lastIndexOf("/")) || "/", on: d.on, path: base(d.path), line, text: dirty ? text : null,
++    }));
++  }
++
++  earlier(d, more = {}) {
 +    const space = spaces().find(s => s.tabs.some(o => o.id === this.tab));
 +    if (!d?.path || !space || !this.sourceThere) return;
-+    setShared(SOURCE_HISTORY, { ...shared(SOURCE_HISTORY), [space.id]: { path: d.path, on: d.on ?? null, at: Date.now() } });
++    setShared(SOURCE_HISTORY, { ...shared(SOURCE_HISTORY), [space.id]: { path: d.path, on: d.on ?? null, ...more, at: Date.now() } });
 +    const ids = new Set(space.tabs.map(o => o.id)), there = panes().find(p => p.mod === SOURCE && ids.has(p.tab));
 +    if (there) { run("tab.select", { id: there.tab }); run("pane.focus", { pane: there.pane }); }
 +    else run("tab.new", { name: "Changes", mod: SOURCE, props: { view: "diff", space: space.id } });
    }
  
    // The tab's menu: what closes, the pin, and the other side. With one side a tab can make a
-@@ -1622,6 +1634,8 @@
+@@ -1622,6 +1648,8 @@
      const k = side.k, out = [];
      // A button's command is for its own side, which the keyboard may not be on yet.
      const does = name => cx => { this.enter(side); this.command(name, cx); };
@@ -58,6 +85,20 @@
      if (d?.state) {
        if (!d.preview) out.push(this.button(t, `fe-wrap-${k}`, "Wrap", hint(d.wrap ? "Long lines wrap: scroll them sideways instead" : "Long lines scroll sideways: wrap them instead", "wrap"), does("wrap"), { on: d.wrap }));
        if (d.kind) out.push(this.button(t, `fe-preview-${k}`, d.preview ? "Edit" : "Preview", hint(d.preview ? "Back to the text" : "Show it rendered", "preview"), does("preview"), { on: d.preview }));
+@@ -2078,10 +2106,12 @@
+     if (d.dirty || d.csvEdit?.changed) items.push(["Unsaved"]);
+     else if (d.readonly) items.push(["Read-only"]);
+     if (d.on) items.push(["SSH", "Remote file"]);
++    const blame = d === this.doc() ? this.blame.label(`fe-blame-${n}`, t, { anchor: "bottom_right", open: (root, file) => this.earlier(d, { root, file }) }) : null;
+     return h_flex().id(`fe-status-${n}`).h(24).flex_none().min_w(0).px(10).gap(12).items_center().overflow_x_scroll()
+       .border_t(1).border_color(t.border).bg(t.surface).text_color(t.muted).text_size(11)
+       .children(items.map(([label, description], i) => div().id(`fe-stat-${n}-${i}`).flex_none().whitespace_nowrap()
+-        .when(Boolean(description), el => el.tooltip(description)).child(label)));
++        .when(Boolean(description), el => el.tooltip(description)).child(label)))
++      .when(Boolean(blame), el => el.child(div().ml_auto().min_w(0).overflow_hidden().whitespace_nowrap().child(blame)));
+   }
+ 
+   // A line that asks about a disk change or a pending close.
 --- a/mod.json
 +++ b/mod.json
 @@ -28,6 +28,12 @@
@@ -73,3 +114,224 @@
        "title": "Editor: Toggle Line Wrap",
        "command": "file-editor.wrap",
        "group": "Editor",
+--- /dev/null
++++ b/blame.js
+@@ -0,0 +1,106 @@
++import { div, svg } from "gpui-kit";
++import { HoverCard, h_flex, v_flex } from "gpui-base";
++import { exec, notify } from "herdr";
++import { ago, around, commitUrl, hostName, parseBlame, parseHunk } from "./log.js";
++
++const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "--literal-pathspecs"];
++const WAIT = 120, MOST_TEXT = 400000, MOST_LINES = 6;
++const NEW = /no such path|no such ref|bad revision|ambiguous argument 'HEAD'/i;
++const PIPED = 'text=$1; shift; printf %s "$text" | git "$@"';
++
++const git = (cwd, on, args) => exec("git", [...READ, ...args], { cwd, on, timeout: 60000 });
++const said = async (cwd, on, args) => {
++  const r = await git(cwd, on, args);
++  return r.code === 0 ? r.stdout.trim() : "";
++};
++
++async function blame({ cwd, on, path, line, rev, text }) {
++  const args = ["blame", "--porcelain", "-L", `${line},${line}`];
++  if (text != null && text.length > MOST_TEXT) return null;
++  const r = text != null ? await exec("sh", ["-c", PIPED, "sh", text, ...READ, ...args, "--contents", "-", "--", path], { cwd, on, timeout: 60000 })
++    : await git(cwd, on, [...args, ...(rev ? [rev] : []), "--", path]);
++  if (r.code === 0) return parseBlame(r.stdout);
++  return NEW.test(r.stderr) ? { committed: false } : null;
++}
++
++async function details({ cwd, on }, found) {
++  const { hash, path, previous, line } = found;
++  const [root, short, parent, remotes, pushed, patch] = await Promise.all([
++    said(cwd, on, ["rev-parse", "--show-toplevel"]),
++    said(cwd, on, ["rev-parse", "--short", hash]),
++    said(cwd, on, ["rev-parse", "-q", "--verify", `${hash}^`]),
++    said(cwd, on, ["remote"]),
++    said(cwd, on, ["for-each-ref", "--count=1", "--format=%(refname)", "--contains", hash, "refs/remotes"]),
++    previous ? said(cwd, on, ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "-U0", `${previous.hash}:${previous.path}`, `${hash}:${path}`]) : "",
++  ]);
++  const names = remotes.split("\n"), remote = names.includes("origin") ? "origin" : names[0];
++  const url = remote ? await said(cwd, on, ["remote", "get-url", remote]) : "";
++  const moved = previous && previous.path !== path;
++  return {
++    root, short: short || hash.slice(0, 9), before: previous ? previous.hash.slice(0, (short || "123456789").length) : null, link: url ? commitUrl(url, hash) : null, pushed: Boolean(pushed),
++    hunk: parseHunk(patch, line) ?? { old: [], fresh: [found.text], at: 0 },
++    file: { group: "commit", status: !previous ? "A" : moved ? "R" : "M", path, from: moved ? previous.path : undefined, hash, short: short || hash.slice(0, 9), parent: parent || null },
++  };
++}
++
++export class Blame {
++  look(cx, key, ask) {
++    if (key === this.key) return;
++    const shown = Boolean(this.found);
++    this.key = key;
++    this.found = null;
++    if (shown) cx.notify();
++    if (key === null) return;
++    cx.timer.after(WAIT, (cx) => {
++      if (this.key !== key) return;
++      cx.spawn(async (cx) => {
++        const where = ask(), found = await blame(where).catch(() => null);
++        if (this.key !== key || !found) return;
++        this.found = found;
++        cx.notify();
++        if (!found.committed) return;
++        found.more = await details(where, found).catch(() => null);
++        if (this.key === key) cx.notify();
++      });
++    });
++  }
++
++  label(id, t, { short = false, anchor = "top_left", open } = {}) {
++    const found = this.found;
++    if (!found) return null;
++    const text = !found.committed ? "Not committed yet" : short ? `${found.author}, ${ago(found.time)}` : `${found.author}, ${ago(found.time)} • ${found.subject}`;
++    const label = div().id(id).min_w(0).truncate().text_color(t.dim).child(text);
++    if (!found.committed) return label;
++    return HoverCard.new(`${id}-card`).anchor(anchor).open_delay(250).close_delay(250)
++      .trigger(label.cursor_pointer().hover((s) => s.text_color(t.muted))).content(card(id, t, found, open));
++  }
++}
++
++function action(id, icon, label, tip, t, act) {
++  return h_flex().id(id).h(22).px(5).gap(5).items_center().rounded(5).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(tip).text_color(t.accent)
++    .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
++    .child(svg(`mods/source-control/${icon}.svg`).size(13).flex_none().text_color(t.accent)).when(Boolean(label), (e) => e.child(label));
++}
++
++function card(id, t, found, open) {
++  const { more } = found, when = new Date(found.time * 1000).toLocaleString();
++  const copy = (cx) => { cx.write_to_clipboard(found.hash); notify({ title: `Copied ${more.short}`, level: "success", timeout: 2000 }); };
++  const side = (lines, sign, color, at) => [
++    ...around(lines, at, MOST_LINES).map(({ line, here }) => div().w_full().truncate().text_color(color).when(here && sign === "+" && lines.length > 1, (e) => e.bg(t.selected)).child(`${sign} ${line.replaceAll("\t", "    ")}`)),
++    ...(lines.length > MOST_LINES ? [div().text_color(t.dim).child(`${sign} ${lines.length - MOST_LINES} more`)] : []),
++  ];
++  const box = v_flex().id(`${id}-box`).w(440).p(12).gap(8).rounded(8).border_1().border_color(t.border).bg(t.popover).text_size(12.5).text_color(t.foreground).shadow_lg()
++    .child(h_flex().gap(6).items_center()
++      .child(div().min_w(0).truncate().font_semibold().text_color(t.accent).child(found.author))
++      .child(div().flex_none().child(ago(found.time))).child(div().flex_none().text_color(t.dim).child(`(${when})`)))
++    .child(div().w_full().child(found.subject));
++  if (!more) return box;
++  return box
++    .child(h_flex().pt(6).gap(4).items_center().border_t(1).border_color(t.border)
++      .child(action(`${id}-copy`, "copy", more.short, "Copy the commit's hash", t, copy))
++      .child(action(`${id}-open`, "columns", "Open changes", "What this commit changed in the file", t, () => open(more.root, more.file)))
++      .when(Boolean(more.link) && more.pushed, (e) => e.child(action(`${id}-web`, "globe", `Open on ${hostName(more.link)}`, more.link, t, (cx) => cx.open_url(more.link))))
++      .when(Boolean(more.link) && !more.pushed, (e) => e.child(div().px(5).text_color(t.dim).child("Not pushed yet"))))
++    .child(v_flex().w_full().p(8).rounded(6).bg(t.background).text_size(12).font_family("JetBrains Mono").children([...side(more.hunk.old, "-", t.ansi1, more.hunk.at), ...side(more.hunk.fresh, "+", t.ansi2, more.hunk.at)]))
++    .child(div().text_size(11.5).text_color(t.dim).child(more.before ? `Changes ${more.before} → ${more.short}` : `Added in ${more.short}`));
++}
+--- /dev/null
++++ b/log.js
+@@ -0,0 +1,109 @@
++const FIELD = "\x1f", RECORD = "\x1e";
++export const LOG_FORMAT = `--format=${RECORD}${["%H", "%h", "%P", "%an", "%ae", "%at", "%D", "%s"].join(FIELD)}`;
++
++export const BRANCH_FORMAT = "--format=%(upstream:short)%1f%(upstream:track,nobracket)%1f%(upstream:remotename)%1f%(upstream:remoteref)";
++
++export function parseLog(text) {
++  return text.split(RECORD).slice(1).map((record) => {
++    const [hash, short, parents, author, email, time, refs, ...subject] = record.replace(/\n$/, "").split(FIELD);
++    return { hash, short, parents: parents ? parents.split(" ") : [], author, email, time: Number(time), refs: refs ? refs.split(", ") : [], subject: subject.join(FIELD) };
++  });
++}
++
++export function parseBranch(text) {
++  const [upstream = "", track = "", remote = "", remoteRef = ""] = text.replace(/\n$/, "").split(FIELD);
++  return {
++    upstream: track === "gone" ? "" : upstream, remote, remoteRef,
++    ahead: Number(/ahead (\d+)/.exec(track)?.[1] ?? 0), behind: Number(/behind (\d+)/.exec(track)?.[1] ?? 0),
++  };
++}
++
++export const BRANCHES_FORMAT = "--format=%(refname)%1f%(HEAD)%1f%(committerdate:unix)%1f%(symref)";
++
++export function parseBranches(text) {
++  const local = [], remote = [];
++  for (const line of text.split("\n")) {
++    const [ref, head, time, symbolic] = line.split(FIELD);
++    if (!ref || symbolic) continue;
++    if (ref.startsWith("refs/heads/")) local.push({ name: ref.slice(11), current: head === "*", remote: false, time: Number(time) });
++    else remote.push({ name: ref.slice(13), current: false, remote: true, time: Number(time) });
++  }
++  const here = new Set(local.map((b) => b.name));
++  local.sort((a, b) => b.current - a.current);
++  return [...local, ...remote.map((b) => ({ ...b, short: b.name.slice(b.name.indexOf("/") + 1) })).map((b) => ({ ...b, here: here.has(b.short) }))];
++}
++
++const BAD_NAME = /[\x00-\x20\x7f~^:?*[\\]|\.\.|@\{|\/\/|^[-/]|^@$|^HEAD$|^refs\/|[/.]$|(^|\/)\.|\.lock(\/|$)/;
++
++export function newBranchName(text) {
++  const name = text.trim().replace(/\s+/g, "-");
++  return name && !BAD_NAME.test(name) ? name : null;
++}
++
++export function parseNames(text) {
++  const parts = text.split("\0"), files = [];
++  for (let i = 0; i + 1 < parts.length; i += 2) files.push({ status: parts[i][0] === "T" ? "M" : parts[i][0], path: parts[i + 1] });
++  return files;
++}
++
++export function parseRenames(text) {
++  const parts = text.split("\0"), files = [];
++  for (let i = 0; i + 1 < parts.length;) {
++    const status = parts[i++][0], path = parts[i++];
++    if (status === "R") files.push({ status, path: parts[i++], from: path });
++    else files.push({ status: status === "T" ? "M" : status, path });
++  }
++  return files;
++}
++
++const STEPS = [[31536000, "year"], [2592000, "month"], [604800, "week"], [86400, "day"], [3600, "hour"], [60, "minute"]];
++export function ago(time, now = Date.now() / 1000) {
++  const seconds = Math.max(0, now - time);
++  for (const [size, word] of STEPS) {
++    const n = Math.floor(seconds / size);
++    if (n) return `${n} ${word}${n === 1 ? "" : "s"} ago`;
++  }
++  return "just now";
++}
++
++export function commitUrl(remote, hash) {
++  const m = /^(?:https?|ssh):\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/.exec(remote) ?? /^(?:[^@/]*@)?([^/:]+):(?!\/)(.+?)(?:\.git)?\/?$/.exec(remote);
++  const host = m?.[1].toLowerCase();
++  if (!/(^|\.)(github|gitlab|bitbucket)\./.test(host ?? "")) return null;
++  const part = host.includes("bitbucket") ? "commits" : host.includes("gitlab") ? "-/commit" : "commit";
++  return `https://${host}/${m[2].split("/").map(encodeURIComponent).join("/")}/${part}/${hash}`;
++}
++
++export const hostName = (link) => (/\/\/[^/]*github\./.test(link) ? "GitHub" : /\/\/[^/]*gitlab\./.test(link) ? "GitLab" : "Bitbucket");
++
++export function parseBlame(text) {
++  const [head, ...rest] = text.split("\n"), [hash, line] = head.split(" ");
++  if (!/^[0-9a-f]{40,64}$/.test(hash)) return null;
++  if (/^0+$/.test(hash)) return { committed: false };
++  const end = rest.findIndex((row) => row.startsWith("\t"));
++  const about = Object.fromEntries(rest.slice(0, end).map((row) => { const at = row.indexOf(" "); return at < 0 ? [row, ""] : [row.slice(0, at), row.slice(at + 1)]; }));
++  const was = /^([0-9a-f]+) (.+)$/.exec(about.previous ?? "");
++  return {
++    committed: true, hash, line: Number(line), author: about.author, time: Number(about["author-time"]), subject: about.summary, path: about.filename,
++    previous: was ? { hash: was[1], path: was[2] } : null, text: rest[end].slice(1).replace(/\r$/, ""),
++  };
++}
++
++export function parseHunk(patch, line) {
++  let hunk = null;
++  for (const row of patch.split("\n")) {
++    const at = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(row);
++    if (at) {
++      if (hunk) break;
++      const first = Number(at[1]), count = at[2] === undefined ? 1 : Number(at[2]);
++      if (line >= first && line < first + count) hunk = { old: [], fresh: [], at: line - first };
++    } else if (hunk && row[0] === "-") hunk.old.push(row.slice(1).replace(/\r$/, ""));
++    else if (hunk && row[0] === "+") hunk.fresh.push(row.slice(1).replace(/\r$/, ""));
++  }
++  return hunk;
++}
++
++export function around(lines, at, most) {
++  const first = Math.max(0, Math.min(at - Math.floor(most / 2), lines.length - most));
++  return lines.slice(first, first + most).map((line, i) => ({ line, here: first + i === at }));
++}
