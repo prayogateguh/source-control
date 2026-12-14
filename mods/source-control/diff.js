@@ -2,6 +2,7 @@ import { Background, PathBuilder, div, image } from "gpui-kit";
 import { Editor, EditorState, ScrollHandle, Scrollbar, h_flex, v_flex } from "gpui-base";
 import { checking, nextCommand, notify, props, readTextFile, settings, shared, theme, watchFolder, window, writeTextFile } from "herdr";
 import { askDiscard } from "./confirm.js";
+import { explain } from "./errors.js";
 import * as git from "./git.js";
 import { diffLines, eolOf, fromLf, layoutRows, lineOf, lineStart, replaceHunk, revertEdit, segmentsOf, splitLines, splitPoints, toLf } from "./lines.js";
 import { fileIcon, iconButton, language, statusColor, statusWord } from "./ui.js";
@@ -59,7 +60,7 @@ export class Diff {
         if (command === "prev-change") this.step(-1, cx);
         if (command === "next-revision") this.turn(this.doc?.around?.next);
         if (command === "prev-revision") this.turn(this.doc?.around?.previous);
-        if (command === "undo-discard") await git.undoDiscard().catch((e) => notify({ title: "Couldn't undo the discard", body: git.message(e), level: "error" }));
+        if (command === "undo-discard") await git.undoDiscard().catch((e) => notify({ title: "Couldn't undo the discard", body: explain(git.message(e)), level: "error" }));
       }
     });
   }
@@ -375,7 +376,7 @@ export class Diff {
       try {
         await git.writeIndex(doc.root, doc.on, doc.path, doc.entry, fromLf(next.join("\n"), eol));
         git.changed(doc.root, doc.on);
-      } catch (e) { notify({ title: staged ? "Couldn't unstage this change" : "Couldn't stage this change", body: git.message(e), level: "error" }); }
+      } catch (e) { notify({ title: staged ? "Couldn't unstage this change" : "Couldn't stage this change", body: explain(git.message(e)), level: "error" }); }
       finally { doc.staging = false; if (this.doc === doc) this.load(doc, cx); cx.notify(); }
     });
   }
@@ -391,7 +392,7 @@ export class Diff {
         }
         await (staged ? git.unstage : git.stage)(doc.root, doc.on, [doc.path]);
         git.changed(doc.root, doc.on);
-      } catch (e) { notify({ title: staged ? "Couldn't unstage it" : "Couldn't stage it", body: git.message(e), level: "error" }); }
+      } catch (e) { notify({ title: staged ? "Couldn't unstage it" : "Couldn't stage it", body: explain(git.message(e)), level: "error" }); }
       finally { if (this.doc === doc) this.load(doc, cx); cx.notify(); }
     });
   }
@@ -446,7 +447,7 @@ export class Diff {
     this.taken = r.at;
     cx.spawn(async () => {
       try { await git.discard(r.root, r.on, r.files); }
-      catch (e) { notify({ title: "Couldn't discard it", body: git.message(e), level: "error" }); }
+      catch (e) { notify({ title: "Couldn't discard it", body: explain(git.message(e)), level: "error" }); }
     });
   }
 

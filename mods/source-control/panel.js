@@ -4,6 +4,7 @@ import { checking, exec, focused, nextCommand, notify, panes, props, shared, spa
 import { pickBranch } from "./branches.js";
 import { Commits } from "./commits.js";
 import { askDiscard } from "./confirm.js";
+import { explain } from "./errors.js";
 import * as git from "./git.js";
 import { LongList } from "./longlist.js";
 import { ROW } from "./rows.js";
@@ -127,7 +128,7 @@ export class Panel {
     this.busy = true;
     cx.notify();
     try { await work(); return true; }
-    catch (e) { notify({ title: failed, body: git.message(e), level: "error" }); return false; }
+    catch (e) { notify({ title: failed, body: explain(git.message(e)), level: "error" }); return false; }
     finally { this.busy = false; this.refresh(cx); cx.notify(); }
   }
 
