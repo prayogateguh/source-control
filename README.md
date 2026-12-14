@@ -9,6 +9,7 @@ A mod for the [Herdr](https://herdr.dev) app that turns the Changes panel into a
 - Edit the live file inside the diff and save with `cmd-s`.
 - Revert or stage a single change with the buttons between the two sides.
 - Open, discard, stage or unstage whole files from the list.
+- Discard, stage or unstage a whole folder at once. Discarding a folder includes its new files.
 - Undo your last discard. New files go to the Trash.
 - Commit from the panel.
 - Click the branch name to switch to another branch, local or remote. Type a new name to create a branch from the current one. It stays on your computer until you click Publish branch.

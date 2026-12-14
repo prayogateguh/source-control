@@ -34,7 +34,7 @@ All colors come from `theme()`, so it follows the person's theme.
 Agent statuses (working, blocked, done, idle) aren't shown. The panel follows the git repository of the focused pane.
 
 - **Click a file:** opens its diff. Each space keeps one Changes tab and reuses it.
-- **Hover a file:** shows open in the editor, discard and stage, or unstage for a staged file. Hovering a group header shows stage all or unstage all, and discard all for Changes, which leaves new files alone.
+- **Hover a file:** shows open in the editor, discard and stage, or unstage for a staged file. **Hover a folder:** shows discard and stage, or unstage in Staged changes, for every listed file under it, folded or not. Discarding a folder includes its new files, and the dialog says how many files go back and how many go to the Trash. Where there is no Trash (another machine, or not a Mac), new files stay. Folders under Conflicts have no buttons. Hovering a group header shows stage all or unstage all, and discard all for Changes, which leaves new files alone.
 - **Type on the right:** the bands and gaps follow as you type. Nothing is written until `cmd-s` or the save button. Unsaved edits are kept per file, also across a restart.
 - **Revert a change:** puts the old lines back, and saves at once unless the file already had unsaved edits.
 - **Stage a change:** stages only that change. In a staged file's diff the button is a minus and unstages it.
@@ -131,6 +131,7 @@ Built and tried on Herdr 0.1.21 for macOS.
 - Reverting one change leaves the others alone.
 - Staging one of two changes puts only that one in `git diff --cached`.
 - Discarding a file and undoing it gives back the same bytes.
+- Discarding a folder with changed and new files leaves everything outside it alone, also a folder whose name starts the same, and undoing it gives back the same bytes.
 - Editing a file elsewhere while it has unsaved edits brings up the bar, and saving doesn't overwrite it.
 - A CRLF file is still CRLF after an edit and a save.
 - With something staged, a commit contains only that.
