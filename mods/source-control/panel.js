@@ -284,9 +284,11 @@ export class Panel {
           .child(Input.new(this.input).h_full().text_size(12.5).text_color(t.foreground)))
         .child(div().id("sc-commit").h(30).flex().items_center().justify_center().gap(6).rounded(8).bg(enabled ? t.solid : t.raised)
           .text_color(enabled ? t.solid_foreground : t.dim).text_size(12.5).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(label)))
-      .child(this.list.render(rows, (e) => e.p(6)
-        .when(!rows.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error ?? (this.root ? "No changes" : "Loading changes…"))))).border_t(1).border_color(t.border))
-      .when(limited, (e) => e.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 2,000 changes")))
-      .child(this.commits.render(t));
+      .child(v_flex().id("sc-split").flex_1().min_h(0)
+        .on_window_mouse_move((e, cx) => this.commits.drag(e, cx)).on_window_mouse_up("left", (_e, cx) => this.commits.drop(cx))
+        .child(this.list.render(rows, (e) => e.p(6)
+          .when(!rows.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error ?? (this.root ? "No changes" : "Loading changes…"))))).border_t(1).border_color(t.border))
+        .when(limited, (e) => e.child(div().flex_none().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 2,000 changes")))
+        .child(this.commits.render(t)));
   }
 }

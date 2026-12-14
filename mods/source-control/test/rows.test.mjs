@@ -1,6 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ROW, covers, rowsInView } from "../rows.js";
+import { LEAST, ROW, covers, rowsInView, savedShare, shareOf } from "../rows.js";
+
+test("dragging the line shares the height, and both sides keep some", () => {
+  assert.equal(shareOf(300, 1000), 0.7);
+  assert.equal(shareOf(-50, 1000), 1 - LEAST / 1000);
+  assert.equal(shareOf(5000, 1000), LEAST / 1000);
+  assert.equal(shareOf(10, 100), 0.5);
+  assert.equal(shareOf(10, 0), 0.5);
+});
+
+test("a share that can't be read falls back to half", () => {
+  assert.equal(savedShare("0.3"), 0.3);
+  for (const bad of [null, undefined, "", "x", "0", "1", "-2"]) assert.equal(savedShare(bad), 0.5);
+});
 
 test("a short list is drawn whole", () => {
   assert.deepEqual(rowsInView(5, 0, 400), { start: 0, end: 5 });

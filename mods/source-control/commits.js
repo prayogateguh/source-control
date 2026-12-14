@@ -1,11 +1,11 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { notify, shared, spaces } from "herdr";
+import { notify, settings, shared, spaces } from "herdr";
 import { askPush } from "./confirm.js";
 import * as git from "./git.js";
 import { ago, commitUrl } from "./log.js";
 import { LongList } from "./longlist.js";
-import { ROW } from "./rows.js";
+import { LEAST, ROW, savedShare, shareOf } from "./rows.js";
 import { fileIcon, glyph, iconButton, statusColor, statusWord } from "./ui.js";
 
 const PAGE = 50;
@@ -24,6 +24,8 @@ export class Commits {
     this.panel = panel;
     this.list = new LongList("sc-log");
     this.open = localStorage.getItem("commits") !== "closed";
+    this.share = savedShare(localStorage.getItem("commits-share"));
+    this.sizing = false;
     this.reset();
   }
 
@@ -164,9 +166,36 @@ export class Commits {
     return out;
   }
 
+  drag(e, cx) {
+    if (!this.sizing) return;
+    if (e.pressed_button !== "left") return this.drop(cx);
+    const zoom = settings().zoom || 1, share = shareOf(e.local_position.y / zoom, e.bounds.height / zoom);
+    if (share === this.share) return;
+    this.share = share;
+    cx.notify();
+  }
+
+  drop(cx) {
+    if (!this.sizing) return;
+    this.sizing = false;
+    localStorage.setItem("commits-share", String(this.share));
+    cx.notify();
+  }
+
+  grip() {
+    return div().id("sc-commits-grip").absolute().top(0).left(0).right(0).h(6).cursor_row_resize()
+      .on_mouse_down("left", (e, cx) => {
+        cx.stop_propagation();
+        this.sizing = true;
+        if (e.click_count === 2) { this.share = 0.5; this.drop(cx); }
+        cx.notify();
+      });
+  }
+
   render(t) {
-    return v_flex().min_h(0).border_t(1).border_color(t.border).when(this.open, (e) => e.flex_1()).when(!this.open, (e) => e.flex_none())
+    return v_flex().relative().flex_none().border_t(1).border_color(t.border)
+      .when(this.open, (e) => e.h(`${this.share * 100}%`).min_h(LEAST))
       .child(this.header(t))
-      .when(this.open, (e) => e.child(this.list.render(this.rows(t), (e) => e.px(6).pb(6))));
+      .when(this.open, (e) => e.child(this.list.render(this.rows(t), (e) => e.px(6).pb(6))).child(this.grip()));
   }
 }
