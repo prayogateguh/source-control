@@ -65,11 +65,26 @@ Built and tried on Herdr 0.1.21 for macOS. New files can be discarded only on a 
 
 The mod runs `git`, `sh`, `test` and `/usr/bin/trash`, and reads and writes files in the repository you're working in. It reaches the network only through git, when you fetch, pull or push. A commit, a push or a branch switch also runs your repository's own git hooks.
 
+## Find File
+
+A second mod in this repository, `mods/find-file`: press `cmd-o`, type part of a file's name or path, and press Enter to open it.
+
+- Words can come in any order: `html add` finds `popupCardAdd.html`. Letters in order work too: `pcadd`.
+- Paste a path, whole or from the project's folder. A folder's path lists the files in it.
+- End with `:12` or `:12:5` to go to that line and column.
+- Files you opened lately come first.
+
+It lists what git knows in the repository of the focused pane, new files included and ignored files left out. Outside a repository there is nothing to list. Files open in the `file-editor` mod from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools), which it needs. It runs `git` and `test`, and doesn't use the network.
+
+To install it, copy `mods/find-file` to `~/.config/herdr-app/mods/find-file` and add `"cmd-o": "mod.open:find-file"` to `global` in `~/.config/herdr-app/keys.json`. It needs no place in your layout.
+
 ## Development
 
 ```
 node --test mods/source-control/test/
 herdr-app check mods/source-control
+node --test mods/find-file/test/
+herdr-app check mods/find-file
 ```
 
 [RECIPE.md](RECIPE.md) describes the design in enough detail to build the mod from scratch.
