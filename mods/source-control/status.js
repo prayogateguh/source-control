@@ -16,6 +16,17 @@ export function parseStatus(text, most = 2000) {
   return { ...groups, limited: entries.length > most };
 }
 
+export const filesIn = (files, dir) => files.filter((f) => f.path.startsWith(`${dir}/`));
+
+export function parseTrashed(text, places) {
+  const moved = text.split("\n").filter((l) => l.startsWith('# Moved "')), found = [];
+  for (const { path, full } of places) {
+    const start = `# Moved "${full}" to "`.normalize(), line = moved.find((l) => l.normalize().startsWith(start));
+    if (line) found.push({ path, from: line.normalize() === line ? line.slice(start.length, -1) : line.slice(line.lastIndexOf('" to "') + 6, -1) });
+  }
+  return found;
+}
+
 export function treeRows(files, folded, prefix = "") {
   const root = { dirs: new Map(), files: [] };
   for (const file of files) {

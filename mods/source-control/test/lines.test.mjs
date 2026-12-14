@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { diffLines, segmentsOf, layoutRows, revertEdit, splitLines, eolOf, toLf, fromLf, lineOf } from "../lines.js";
-import { parseStatus, treeRows } from "../status.js";
+import { filesIn, parseStatus, parseTrashed, treeRows } from "../status.js";
 
 let seed = 7;
 const rand = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
@@ -73,4 +73,17 @@ test("status groups and the tree", () => {
   assert.equal(s.conflicts.length, 1);
   assert.deepEqual(treeRows(s.changes, new Set()).map((r) => [r.name, r.depth]), [["x/y", 0], ["a.cls", 1], ["b.cls", 1], ["late", 0], ["n w.txt", 0]]);
   assert.equal(treeRows(s.changes, new Set([":x/y"])).length, 3);
+});
+
+test("a folder holds its own files and not those of a folder with a longer name", () => {
+  const files = ["a/b/1", "a/b/c/2", "a/bc/3", "a/b", "x/a/b/4"].map((path) => ({ path }));
+  assert.deepEqual(filesIn(files, "a/b").map((f) => f.path), ["a/b/1", "a/b/c/2"]);
+  const status = parseStatus([" M p/q/r/1", "?? p/q/r/2", " D p/q/3"].join("\0"));
+  for (const row of treeRows(status.changes, new Set()).filter((r) => r.dir)) assert.ok(filesIn(status.changes, row.path).length > 0, row.path);
+});
+
+test("files moved to the trash are matched to where they went", () => {
+  const places = ["a b", "gone", 'q" to "x'].map((path) => ({ path, full: `/r/${path}` }));
+  const text = '# Moved "/r/a b" to "/t/a b 2"\n# Moved "/r/q" to "x" to "/t/q" to "x"\ntrash: # Error';
+  assert.deepEqual(parseTrashed(text, places), [{ path: "a b", from: "/t/a b 2" }, { path: 'q" to "x', from: '/t/q" to "x' }]);
 });

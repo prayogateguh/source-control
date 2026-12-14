@@ -7,7 +7,7 @@ import { askDiscard } from "./confirm.js";
 import * as git from "./git.js";
 import { LongList } from "./longlist.js";
 import { ROW } from "./rows.js";
-import { parseStatus, treeRows } from "./status.js";
+import { filesIn, parseStatus, treeRows } from "./status.js";
 import { fileIcon, glyph, iconButton, statusColor, statusWord } from "./ui.js";
 
 const { MOD } = git;
@@ -155,7 +155,7 @@ export class Panel {
     if (!files.length) return;
     out.push(() => this.groupRow(title, name, files, t));
     if (this.folded.has(`#${name}`)) return;
-    for (const row of this.tree(files, name)) out.push(() => (row.dir ? this.folderRow(row, t) : this.fileRow(row, t)));
+    for (const row of this.tree(files, name)) out.push(() => (row.dir ? this.folderRow(row, files, name, t) : this.fileRow(row, t)));
   }
 
   tree(files, name) {
@@ -180,11 +180,18 @@ export class Panel {
       .child(div().flex_none().px(6).rounded(8).bg(t.raised).text_size(11).text_color(t.muted).child(String(files.length)));
   }
 
-  folderRow(row, t) {
+  folderRow(row, files, group, t) {
+    const key = `${row.key}/`, hot = this.hot === key, { root, on } = this;
+    const inside = hot && group !== "conflicts" ? filesIn(files, row.path) : [], some = inside.length === 1 ? "1 file" : `${inside.length} files`;
+    const trash = git.canTrash(on), discarded = group === "changes" ? inside.filter((f) => trash || !f.untracked) : [];
     return h_flex().id(`sc-${row.key}/`).h(ROW).flex_none().pl(14 + row.depth * 12).pr(8).gap(6).items_center().rounded(6).cursor_pointer()
-      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.fold(row.key, cx))
+      .hover((s) => s.bg(t.hover)).on_hover((over, cx) => this.hover(key, over, cx)).on_click((_e, cx) => this.fold(row.key, cx))
       .child(glyph(row.open ? "chevron-down" : "chevron-right").size(12).flex_none().text_color(t.dim))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(row.name));
+      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(row.name))
+      .when(discarded.length > 0, (e) => e.child(iconButton(`sc-discard-${key}`, "discard", `Discard changes in this folder (${discarded.length === inside.length ? some : `${discarded.length} of ${some}, new files stay`})`, t, () => askDiscard(this.id, root, on, discarded, row.path))))
+      .when(inside.length > 0, (e) => e.child(group === "staged"
+        ? iconButton(`sc-unstage-${key}`, "minus", `Unstage this folder (${some})`, t, (cx) => this.move(inside, false, cx))
+        : iconButton(`sc-stage-${key}`, "plus", `Stage this folder (${some})`, t, (cx) => this.move(inside, true, cx))));
   }
 
   fileRow({ name, file, depth, key }, t) {

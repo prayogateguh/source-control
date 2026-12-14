@@ -1,6 +1,7 @@
 import { appHome, exec, notify, panes, readTextFile, run, setShared, shared, spaces, window } from "herdr";
 import { BRANCHES_FORMAT, BRANCH_FORMAT, LOG_FORMAT, parseBranch, parseBranches, parseLog, parseNames } from "./log.js";
 import { revisions } from "./revisions.js";
+import { parseTrashed } from "./status.js";
 
 export const MOD = "source-control";
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false"];
@@ -72,13 +73,15 @@ export async function discard(root, on, files) {
       const after = (await script(root, on, KEEP, some)).trim().split("\n");
       some.forEach((path, i) => undo.kept.push({ path, before: before[i], after: after[i] }));
     });
-    for (const path of fresh) {
-      const r = await exec("/usr/bin/trash", ["-v", join(root, path)]);
-      if (r.code !== 0) throw new Error(r.stderr.trim() || `${base(path)} could not be moved to the Trash`);
-      const line = `${r.stdout}\n${r.stderr}`.split("\n").find((l) => l.startsWith('# Moved "')) ?? "";
-      const at = line.lastIndexOf('" to "');
-      if (at > 0) undo.trashed.push({ path, from: line.slice(at + 6, -1) });
-    }
+    await batches(fresh, async (some) => {
+      const places = some.map((path) => ({ path, full: join(root, path) }));
+      const r = await exec("/usr/bin/trash", ["-v", ...places.map((p) => p.full)], { timeout: SLOW });
+      const moved = parseTrashed(`${r.stdout}\n${r.stderr}`, places);
+      undo.trashed.push(...moved);
+      if (r.code === 0) return;
+      const left = some.filter((path) => !moved.some((m) => m.path === path));
+      throw new Error(`“${base(left[0] ?? some[0])}”${left.length > 1 ? ` and ${left.length - 1} more` : ""} could not be moved to the Trash`);
+    });
   } finally {
     const count = undo.kept.length + undo.trashed.length;
     if (count) {
