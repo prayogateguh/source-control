@@ -11,6 +11,7 @@ const MOST_LINES = 12000, NARROW = 560, MIDDLE = 50, SPARE = 8;
 const ADDED = "#2ea043", REMOVED = "#f85149", LINE = "4d", NUMBER = "40";
 const keyOf = (o) => JSON.stringify([o.root, o.on, o.path, o.group, ...(o.group === "commit" ? [o.hash, o.from] : [])]);
 const paletteOf = () => { const t = theme(); return [t.foreground, t.muted, t.dim, t.ansi1, t.ansi2, t.ansi3, t.ansi4, t.ansi5, t.ansi6].join(); };
+const BINARY = "This is a binary file, so there is no text to compare";
 const linesIn = (n, one = "line", many = "lines") => `${n} ${n === 1 ? one : many}`;
 
 function hatch(color) {
@@ -115,8 +116,9 @@ export class Diff {
       try {
         const { entry, left, right } = await this.sides(doc);
         if (this.doc !== doc) return;
-        if (left?.includes("\0") || right?.includes("\0")) { doc.blocked = "This is a binary file, so there is no text to compare"; return; }
-        const same = doc.ready && left === doc.leftRaw && right === doc.disk;
+        if (left?.includes("\0") || right?.includes("\0")) { doc.blocked = BINARY; return; }
+        if (left === null && right === null && !doc.dirty) { doc.blocked = "This file isn't here any more"; return; }
+        const same = doc.ready && !doc.blocked && left === doc.leftRaw && right === doc.disk;
         doc.entry = entry;
         if (same) { doc.missed = null; return; }
         const draft = first ? this.drafts.get(doc.key) : null;
@@ -157,7 +159,7 @@ export class Diff {
         if (first) this.reveal(top ? Math.min(top.leftRow, top.rightRow) : 0, cx, top ? 6 : 0);
         this.watch(doc, cx);
       } catch (e) {
-        if (this.doc === doc) doc.blocked = `This file can't be shown: ${git.message(e)}`;
+        if (this.doc === doc) doc.blocked = /valid UTF-8/.test(git.message(e)) ? BINARY : `This file can't be shown: ${git.message(e)}`;
       } finally {
         doc.loading = false;
         if (this.doc === doc && doc.again) { doc.again = false; this.load(doc, cx); }
@@ -205,7 +207,7 @@ export class Diff {
       ...(family ? { font_family: family } : {}), font_size: this.size(), ...this.doc.indent,
       syntax: {
         keyword: t.ansi5, string: t.ansi2, "string.escape": t.ansi6, comment: t.muted, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6, boolean: t.ansi1,
-        variable: t.foreground, operator: t.ansi6, punctuation: t.muted, heading: t.ansi5, list: t.ansi5, code: t.ansi2, quote: t.dim, link: t.ansi4, strong: t.ansi3, emphasis: t.ansi6,
+        variable: t.foreground, operator: t.ansi6, punctuation: t.muted, heading: t.ansi5, list: t.ansi5, code: t.ansi2, quote: t.muted, link: t.ansi4, strong: t.ansi3, emphasis: t.ansi6,
       },
     });
   }
