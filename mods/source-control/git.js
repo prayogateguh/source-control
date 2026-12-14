@@ -1,5 +1,6 @@
 import { appHome, exec, notify, panes, readTextFile, run, setShared, shared, spaces, window } from "herdr";
 import { BRANCH_FORMAT, LOG_FORMAT, parseBranch, parseLog, parseNames } from "./log.js";
+import { revisions } from "./revisions.js";
 
 export const MOD = "source-control";
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false"];
@@ -134,6 +135,11 @@ export async function commitFiles(root, on, { hash, parents }) {
   return parseNames(await must(read(root, on, parents.length ? [...args, parents[0], hash] : [...args, "--root", hash])));
 }
 
+export const around = (doc, was) => revisions(async (args) => {
+  const r = await read(doc.root, doc.on, args);
+  return r.code === 0 ? r.stdout : "";
+}, doc, was);
+
 export const fetchFrom = (root, on, remote) => write(root, on, ["fetch", remote]);
 export const pull = (root, on) => write(root, on, ["pull", "--ff-only"]);
 export const push = ({ root, on, branch, remote, ref, publish }) => write(root, on, ["push", ...(publish ? ["--set-upstream"] : []), remote, `refs/heads/${branch}:${ref}`]);
@@ -183,7 +189,7 @@ export function openDiff(root, on, file) {
   if (!space) return;
   const ids = new Set(space.tabs.map((t) => t.id));
   const pane = panes().find((p) => p.mod === MOD && ids.has(p.tab));
-  setShared(`${MOD}.open`, { ...shared(`${MOD}.open`), [space.id]: { root, on: on ?? null, path: file.path, group: file.group, status: file.status, untracked: Boolean(file.untracked), hash: file.hash, short: file.short, parent: file.parent, at: Date.now() } });
+  setShared(`${MOD}.open`, { ...shared(`${MOD}.open`), [space.id]: { root, on: on ?? null, path: file.path, group: file.group, status: file.status, untracked: Boolean(file.untracked), hash: file.hash, short: file.short, parent: file.parent, from: file.from, at: Date.now() } });
   if (pane) { run("tab.select", { id: pane.tab }); run("pane.focus", { pane: pane.pane }); }
   else run("tab.new", { name: "Changes", mod: MOD, props: { view: "diff", space: space.id } });
 }

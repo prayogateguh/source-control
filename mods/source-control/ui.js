@@ -17,7 +17,7 @@ const LANGUAGES = {
 export const language = (path) => LANGUAGES[extension(path)] ?? extension(path);
 
 export const statusColor = (t, status) => (status === "A" || status === "U" ? t.ansi2 : status === "D" || status === "!" ? t.ansi1 : t.ansi3);
-export const statusWord = { A: "Added", U: "New", D: "Deleted", M: "Modified", "!": "Conflict" };
+export const statusWord = { A: "Added", U: "New", D: "Deleted", M: "Modified", R: "Renamed", "!": "Conflict" };
 
 export function iconButton(id, icon, tip, t, act, { size = 22, enabled = true } = {}) {
   return div().id(id).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).size(size).flex_none().flex().items_center().justify_center().rounded(5)

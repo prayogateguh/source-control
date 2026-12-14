@@ -8,7 +8,7 @@ import { fileIcon, iconButton, language, statusColor, statusWord } from "./ui.js
 
 const { MOD } = git;
 const MOST_LINES = 12000, NARROW = 560, MIDDLE = 50, SPARE = 8;
-const keyOf = (o) => JSON.stringify([o.root, o.on, o.path, o.group, ...(o.group === "commit" ? [o.hash] : [])]);
+const keyOf = (o) => JSON.stringify([o.root, o.on, o.path, o.group, ...(o.group === "commit" ? [o.hash, o.from] : [])]);
 const linesIn = (n, one = "line", many = "lines") => `${n} ${n === 1 ? one : many}`;
 
 function hatch(color) {
@@ -81,7 +81,7 @@ export class Diff {
   async sides(doc) {
     const { root, on, path, group } = doc;
     if (group === "commit") {
-      const left = doc.status === "A" || !doc.parent ? null : await git.must(git.read(root, on, ["show", "--no-textconv", `${doc.parent}:${path}`]));
+      const left = doc.status === "A" || !doc.parent ? null : await git.must(git.read(root, on, ["show", "--no-textconv", `${doc.parent}:${doc.from ?? path}`]));
       const right = doc.status === "D" ? null : await git.must(git.read(root, on, ["show", "--no-textconv", `${doc.hash}:${path}`]));
       return { entry: null, left, right };
     }
@@ -91,7 +91,21 @@ export class Diff {
     return { entry, left, right };
   }
 
+  look(doc, cx) {
+    if (doc.looking) { doc.lookAgain = true; return; }
+    doc.looking = true;
+    cx.spawn(async (cx) => {
+      try { doc.around = await git.around(doc, doc.around); }
+      catch { doc.around = null; }
+      finally { doc.looking = false; }
+      if (this.doc !== doc) return;
+      if (doc.lookAgain) { doc.lookAgain = false; this.look(doc, cx); }
+      cx.notify();
+    });
+  }
+
   load(doc, cx, first = false) {
+    this.look(doc, cx);
     if (doc.loading) { doc.again = true; return; }
     if (doc.group === "commit" && doc.ready) return;
     doc.loading = true;
@@ -459,6 +473,11 @@ export class Diff {
         .when(canStage, (e) => e.child(iconButton(`sc-hunk-${i}`, staged ? "minus" : "plus", staged ? "Unstage this change" : "Stage this change", t, (cx) => this.stageHunk(block, cx), { size: 21 })))));
   }
 
+  turnButton(id, icon, tip, to, t) {
+    const { root, on } = this.doc, what = !to ? "" : to.group === "commit" ? `: ${to.short} ${to.subject}` : to.group === "staged" ? ": staged version" : ": current changes";
+    return iconButton(id, icon, `${tip}${what}`, t, () => git.openDiff(root, on, to), { enabled: Boolean(to) });
+  }
+
   header(t) {
     const doc = this.doc, staged = doc.group === "staged", blocks = this.layout?.blocks.length ?? 0;
     const name = git.base(doc.path), dir = git.folder(doc.path), path = git.join(doc.root, doc.path);
@@ -471,6 +490,8 @@ export class Diff {
       .when(doc.ready && !doc.blocked, (e) => e.child(div().flex_none().text_color(t.muted).child(blocks ? linesIn(blocks, "change", "changes") : "No changes")))
       .child(iconButton("sc-prev", "up", "Previous change (⌥⇧F5)", t, (cx) => this.step(-1, cx), { enabled: blocks > 0 }))
       .child(iconButton("sc-next", "down", "Next change (⌥F5)", t, (cx) => this.step(1, cx), { enabled: blocks > 0 }))
+      .child(this.turnButton("sc-older", "chevron-left", "Previous revision", doc.around?.previous, t))
+      .child(this.turnButton("sc-newer", "chevron-right", "Next revision", doc.around?.next, t))
       .child(iconButton("sc-columns", "columns", this.beside ? "Hide the old version" : "Show the old version", t, (cx) => { this.beside = !this.beside; cx.notify(); }))
       .when(Boolean(this.editor) && doc.disk !== null, (e) => e.child(iconButton("sc-edit", "open", doc.group === "commit" ? "Open the file as it is now" : "Open in the editor", t, (cx) => git.openIfThere(cx, doc.root, doc.on, doc.path))))
       .when(doc.group === "changes", (e) => e.child(iconButton("sc-discard", "discard", doc.untracked ? "Delete this new file" : "Discard all changes in this file", t, () => askDiscard(this.id, doc.root, doc.on, [{ path: doc.path, untracked: doc.untracked }]), { enabled: blocks > 0 || doc.untracked })))
