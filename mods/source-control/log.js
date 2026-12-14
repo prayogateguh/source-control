@@ -18,6 +18,21 @@ export function parseBranch(text) {
   };
 }
 
+export const BRANCHES_FORMAT = "--format=%(refname)%1f%(HEAD)%1f%(committerdate:unix)%1f%(symref)";
+
+export function parseBranches(text) {
+  const local = [], remote = [];
+  for (const line of text.split("\n")) {
+    const [ref, head, time, symbolic] = line.split(FIELD);
+    if (!ref || symbolic) continue;
+    if (ref.startsWith("refs/heads/")) local.push({ name: ref.slice(11), current: head === "*", remote: false, time: Number(time) });
+    else remote.push({ name: ref.slice(13), current: false, remote: true, time: Number(time) });
+  }
+  const here = new Set(local.map((b) => b.name));
+  local.sort((a, b) => b.current - a.current);
+  return [...local, ...remote.filter((b) => !here.has(b.name.slice(b.name.indexOf("/") + 1)))];
+}
+
 export function parseNames(text) {
   const parts = text.split("\0"), files = [];
   for (let i = 0; i + 1 < parts.length; i += 2) files.push({ status: parts[i][0] === "T" ? "M" : parts[i][0], path: parts[i + 1] });

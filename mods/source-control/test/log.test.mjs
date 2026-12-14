@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LOG_FORMAT, ago, commitUrl, parseBranch, parseLog, parseNames } from "../log.js";
+import { BRANCHES_FORMAT, LOG_FORMAT, ago, commitUrl, parseBranch, parseBranches, parseLog, parseNames } from "../log.js";
 
 test("the log and the files of a commit are read from git", () => {
   const dir = mkdtempSync(join(tmpdir(), "source-control-"));
@@ -31,6 +31,23 @@ test("the log and the files of a commit are read from git", () => {
     assert.deepEqual(names(first.hash, second.hash), [{ status: "D", path: "gone.txt" }, { status: "A", path: "né.txt" }, { status: "M", path: "one file.txt" }]);
     assert.deepEqual(names("--root", first.hash), [{ status: "A", path: "gone.txt" }, { status: "A", path: "one file.txt" }]);
     assert.deepEqual(parseLog(""), []);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("branches list the current one first and remote ones that aren't here yet", () => {
+  const dir = mkdtempSync(join(tmpdir(), "source-control-"));
+  const git = (...args) => execFileSync("git", ["-c", "user.name=A", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const list = () => parseBranches(git("for-each-ref", "--sort=-committerdate", BRANCHES_FORMAT, "refs/heads", "refs/remotes"));
+  try {
+    git("init", "-q", "-b", "main");
+    assert.deepEqual(list(), []);
+    git("commit", "-q", "--allow-empty", "-m", "first");
+    git("branch", "feature/a");
+    for (const name of ["main", "feature/a", "feature/b"]) git("update-ref", `refs/remotes/origin/${name}`, "HEAD");
+    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    const now = list();
+    assert.deepEqual(now.map((b) => [b.name, b.current, b.remote]), [["main", true, false], ["feature/a", false, false], ["origin/feature/b", false, true]]);
+    assert.ok(now[0].time > 0);
   } finally { rmSync(dir, { recursive: true }); }
 });
 
