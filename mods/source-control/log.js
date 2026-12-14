@@ -24,6 +24,16 @@ export function parseNames(text) {
   return files;
 }
 
+export function parseRenames(text) {
+  const parts = text.split("\0"), files = [];
+  for (let i = 0; i + 1 < parts.length;) {
+    const status = parts[i++][0], path = parts[i++];
+    if (status === "R") files.push({ status, path: parts[i++], from: path });
+    else files.push({ status: status === "T" ? "M" : status, path });
+  }
+  return files;
+}
+
 const STEPS = [[31536000, "year"], [2592000, "month"], [604800, "week"], [86400, "day"], [3600, "hour"], [60, "minute"]];
 export function ago(time, now = Date.now() / 1000) {
   const seconds = Math.max(0, now - time);
