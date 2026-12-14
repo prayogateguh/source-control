@@ -3,6 +3,24 @@
   "title": "Source Control",
   "palette": [
     {
+      "title": "Source Control: Switch Branch",
+      "command": "source-control.switch-branch",
+      "group": "Source Control",
+      "words": "git checkout"
+    },
+    {
+      "title": "Source Control: Previous Revision",
+      "command": "source-control.prev-revision",
+      "group": "Source Control",
+      "words": "git file history older diff"
+    },
+    {
+      "title": "Source Control: Next Revision",
+      "command": "source-control.next-revision",
+      "group": "Source Control",
+      "words": "git file history newer diff"
+    },
+    {
       "title": "Source Control: Undo Discard",
       "command": "source-control.undo-discard",
       "group": "Source Control",

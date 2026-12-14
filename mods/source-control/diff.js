@@ -57,6 +57,8 @@ export class Diff {
         if (command === "save") this.save(cx);
         if (command === "next-change") this.step(1, cx);
         if (command === "prev-change") this.step(-1, cx);
+        if (command === "next-revision") this.turn(this.doc?.around?.next);
+        if (command === "prev-revision") this.turn(this.doc?.around?.previous);
         if (command === "undo-discard") await git.undoDiscard().catch((e) => notify({ title: "Couldn't undo the discard", body: git.message(e), level: "error" }));
       }
     });
@@ -485,9 +487,13 @@ export class Diff {
         .when(canStage, (e) => e.child(iconButton(`sc-hunk-${i}`, staged ? "minus" : "plus", staged ? "Unstage this change" : "Stage this change", t, (cx) => this.stageHunk(block, cx), { size: 21 })))));
   }
 
+  turn(to) {
+    if (to) git.openDiff(this.doc.root, this.doc.on, to);
+  }
+
   turnButton(id, icon, tip, to, t) {
-    const { root, on } = this.doc, what = !to ? "" : to.group === "commit" ? `: ${to.short} ${to.subject}` : to.group === "staged" ? ": staged version" : ": current changes";
-    return iconButton(id, icon, `${tip}${what}`, t, () => git.openDiff(root, on, to), { enabled: Boolean(to) });
+    const what = !to ? "" : to.group === "commit" ? `: ${to.short} ${to.subject}` : to.group === "staged" ? ": staged version" : ": current changes";
+    return iconButton(id, icon, `${tip}${what}`, t, () => this.turn(to), { enabled: Boolean(to) });
   }
 
   header(t) {

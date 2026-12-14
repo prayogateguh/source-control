@@ -54,7 +54,11 @@ export class Panel {
       if (keyOf(location()) !== this.key || (this.dirty && Date.now() >= this.nextAt) || Date.now() >= this.pollAt) this.refresh(cx);
     });
     cx.spawn(async (cx) => {
-      for (;;) if (await nextCommand() === "undo-discard") await this.act(cx, () => git.undoDiscard(), "Couldn't undo the discard");
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "undo-discard") await this.act(cx, () => git.undoDiscard(), "Couldn't undo the discard");
+        if (command === "switch-branch" && this.root && !this.busy) pickBranch(this.id, this.root, this.on, "dialog");
+      }
     });
   }
 

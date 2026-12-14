@@ -2,6 +2,9 @@
   "mod:source-control": {
     "cmd-s": "source-control.save",
     "alt-f5": "source-control.next-change",
-    "alt-shift-f5": "source-control.prev-change"
+    "alt-shift-f5": "source-control.prev-change",
+    "alt-f6": "source-control.next-revision",
+    "alt-shift-f6": "source-control.prev-revision",
+    "cmd-shift-b": "source-control.switch-branch"
   }
 }

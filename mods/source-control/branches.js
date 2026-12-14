@@ -8,8 +8,11 @@ import { glyph } from "./ui.js";
 const { MOD } = git;
 const ROW = 28, MOST = 200, TALL = 336;
 
-export function pickBranch(owner, root, on) {
-  openOverlay({ mod: MOD, kind: "popup", width: 340, props: { branches: { owner, root, on } } });
+let last = null;
+
+export function pickBranch(owner, root, on, kind = "popup") {
+  if (last) closeOverlay(last);
+  last = openOverlay({ mod: MOD, kind, width: 340, props: { branches: { owner, root, on } } });
 }
 
 export class Branches {
