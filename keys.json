@@ -1,6 +1,6 @@
 {
   "global": {
-    "cmd-o": "mod.open:find-file"
+    "cmd-p": "mod.open:find-file"
   },
   "mod:source-control": {
     "cmd-s": "source-control.save",

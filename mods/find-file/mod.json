@@ -4,11 +4,11 @@
   "overlay": { "kind": "popup", "at": "top", "offset": 40, "width": 640, "height": 0.8 },
   "palette": [
     {
-      "title": "Find File…",
+      "title": "Go to File or Tab…",
       "command": "mod.open",
       "args": { "name": "find-file" },
       "group": "Files",
-      "words": "go to open quick path name"
+      "words": "find open quick path name space agent switch"
     }
   ]
 }
