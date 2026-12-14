@@ -1,6 +1,7 @@
 import { div, image } from "gpui-kit";
 import { Input, InputState, Scrollbar, h_flex, v_flex } from "gpui-base";
 import { checking, exec, focused, nextCommand, notify, panes, props, shared, spaces, theme, watchFolder, window } from "herdr";
+import { pickBranch } from "./branches.js";
 import { Commits } from "./commits.js";
 import { askDiscard } from "./confirm.js";
 import * as git from "./git.js";
@@ -197,6 +198,11 @@ export class Panel {
   take(cx) {
     const change = shared(`${MOD}.changed`);
     if (change && change.at !== this.seen) { this.seen = change.at; this.dirty = true; this.nextAt = 0; }
+    const b = shared(`${MOD}.switch`);
+    if (b && b.owner === this.id && b.at !== this.switched) {
+      this.switched = b.at;
+      cx.spawn(async (cx) => { await cx.sleep(0); await this.act(cx, async () => { await git.switchTo(b); git.changed(b.root, b.on); }, `Couldn't switch to “${b.name}”`); });
+    }
     const p = shared(`${MOD}.push`);
     if (p && p.owner === this.id && p.at !== this.pushed) {
       this.pushed = p.at;
@@ -210,6 +216,16 @@ export class Panel {
     if (!r || r.owner !== this.id || r.at === this.taken) return;
     this.taken = r.at;
     cx.spawn(async (cx) => { await cx.sleep(0); await this.act(cx, () => git.discard(r.root, r.on, r.files), "Couldn't discard it"); });
+  }
+
+  branchButton(t) {
+    const free = !this.busy;
+    return h_flex().id("sc-branch").min_w(0).h(22).px(6).gap(5).items_center().rounded(5).text_color(t.muted).tooltip(`${this.branch || "No branch checked out"}\nClick to switch branch`)
+      .when(free, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => pickBranch(this.id, this.root, this.on)))
+      .when(!free, (e) => e.opacity(0.5))
+      .child(glyph("branch").size(12).flex_none().text_color(t.dim))
+      .child(div().min_w(0).truncate().child(this.branch || "No branch"))
+      .child(glyph("chevron-down").size(11).flex_none().text_color(t.dim));
   }
 
   render(cx) {
@@ -230,7 +246,7 @@ export class Panel {
       })
       .child(h_flex().h(bare ? 32 : 42).flex_none().px(14).gap(8).items_center().text_size(12.5)
         .child(div().font_medium().child("Changes"))
-        .child(div().flex_1().min_w(0).truncate().text_right().text_color(t.dim).child(this.branch ?? ""))
+        .child(h_flex().flex_1().min_w(0).justify_end().when(Boolean(this.root), (e) => e.child(this.branchButton(t))))
         .child(iconButton("sc-refresh", "refresh", "Refresh", t, (cx) => this.refresh(cx))))
       .child(v_flex().flex_none().px(10).pb(8).gap(6)
         .child(div().id("sc-message").h(32).px(10).flex().items_center().rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text()

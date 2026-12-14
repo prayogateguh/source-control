@@ -1,5 +1,5 @@
 import { appHome, exec, notify, panes, readTextFile, run, setShared, shared, spaces, window } from "herdr";
-import { BRANCH_FORMAT, LOG_FORMAT, parseBranch, parseLog, parseNames } from "./log.js";
+import { BRANCHES_FORMAT, BRANCH_FORMAT, LOG_FORMAT, parseBranch, parseBranches, parseLog, parseNames } from "./log.js";
 import { revisions } from "./revisions.js";
 
 export const MOD = "source-control";
@@ -139,6 +139,9 @@ export const around = (doc, was) => revisions(async (args) => {
   const r = await read(doc.root, doc.on, args);
   return r.code === 0 ? r.stdout : "";
 }, doc, was);
+
+export const branches = async (root, on) => parseBranches(await must(read(root, on, ["for-each-ref", "--sort=-committerdate", BRANCHES_FORMAT, "refs/heads", "refs/remotes"])));
+export const switchTo = ({ root, on, name, remote }) => write(root, on, ["switch", ...(remote ? ["--track"] : ["--no-guess"]), name]);
 
 export const fetchFrom = (root, on, remote) => write(root, on, ["fetch", remote]);
 export const pull = (root, on) => write(root, on, ["pull", "--ff-only"]);
