@@ -1,0 +1,14 @@
+{
+  "place": "none",
+  "title": "Find File",
+  "overlay": { "kind": "popup", "at": "top", "offset": 40, "width": 640, "height": 0.8 },
+  "palette": [
+    {
+      "title": "Find File…",
+      "command": "mod.open",
+      "args": { "name": "find-file" },
+      "group": "Files",
+      "words": "go to open quick path name"
+    }
+  ]
+}

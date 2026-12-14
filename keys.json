@@ -1,4 +1,7 @@
 {
+  "global": {
+    "cmd-o": "mod.open:find-file"
+  },
   "mod:source-control": {
     "cmd-s": "source-control.save",
     "alt-f5": "source-control.next-change",
