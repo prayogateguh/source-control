@@ -1,6 +1,7 @@
 import { Background, PathBuilder, div, image } from "gpui-kit";
 import { Editor, EditorState, ScrollHandle, Scrollbar, h_flex, v_flex } from "gpui-base";
 import { checking, nextCommand, notify, props, readTextFile, settings, shared, theme, watchFolder, window, writeTextFile } from "herdr";
+import { Blame } from "./blame.js";
 import { askDiscard } from "./confirm.js";
 import { explain } from "./errors.js";
 import * as git from "./git.js";
@@ -8,7 +9,7 @@ import { diffLines, eolOf, fromLf, layoutRows, lineOf, lineStart, replaceHunk, r
 import { fileIcon, iconButton, language, statusColor, statusWord } from "./ui.js";
 
 const { MOD } = git;
-const MOST_LINES = 12000, NARROW = 560, MIDDLE = 50, SPARE = 8, FRESH = 10000;
+const MOST_LINES = 12000, NARROW = 560, MIDDLE = 50, SPARE = 8, FRESH = 10000, BLAME_SHORT = 20, BLAME_LEAST = 8;
 const ADDED = "#2ea043", REMOVED = "#f85149", LINE = "4d", NUMBER = "40";
 const keyOf = (o) => JSON.stringify([o.root, o.on, o.path, o.group, ...(o.group === "commit" ? [o.hash, o.from] : [])]);
 const paletteOf = () => { const t = theme(); return [t.foreground, t.muted, t.dim, t.ansi1, t.ansi2, t.ansi3, t.ansi4, t.ansi5, t.ansi6].join(); };
@@ -45,13 +46,15 @@ export class Diff {
     this.marker = 0;
     this.segments = [];
     this.old = new Map();
+    this.blame = new Blame();
+    this.pointed = null;
     if (checking()) return;
     this.seen = shared(`${MOD}.changed`)?.at;
     try { this.drafts = new Map(JSON.parse(localStorage.getItem("drafts") ?? "[]")); } catch { this.drafts = new Map(); }
     git.installed("file-editor").then((yes) => { this.editor = yes; });
     this.follow(cx);
     this.ask(cx);
-    cx.timer.every(150, (cx) => { this.recolor(cx); this.chase(cx); this.take(cx); });
+    cx.timer.every(150, (cx) => { this.recolor(cx); this.chase(cx); this.point(cx); this.take(cx); });
     cx.timer.every(2000, (cx) => { if (window()?.active !== false) this.recheck(cx); });
     cx.spawn(async (cx) => {
       for (;;) {
@@ -73,7 +76,7 @@ export class Diff {
     if (Date.now() - asked.at > FRESH) return;
     this.none = "Loading…";
     cx.spawn(async (cx) => {
-      try { await git.openLatest(asked); }
+      try { await (asked.file ? git.openDiff(asked.root, asked.on, asked.file) : git.openLatest(asked)); }
       catch (e) {
         this.none = `No history for “${git.base(asked.path)}”. ${explain(git.message(e))}`;
         if (this.doc) notify({ title: `No history for “${git.base(asked.path)}”`, body: explain(git.message(e)) });
@@ -100,6 +103,7 @@ export class Diff {
     this.segments = [];
     this.old = new Map();
     this.layout = null;
+    this.pointed = null;
   }
 
   async sides(doc) {
@@ -252,7 +256,7 @@ export class Diff {
     this.segments = segmentsOf(lines, hunks).map((text) => {
       const segment = { id: `${Date.now()}-${Math.random()}`, text, blank: text === "", state: this.make(text, Boolean(doc.readonly)) };
       segment.state.on("change", (_e, cx) => this.typed(segment, cx));
-      segment.state.on("focus", () => { this.active = segment; });
+      segment.state.on("focus", () => { this.active = segment; this.pointed = { side: "right", of: segment }; });
       segment.state.on("blur", (_e, cx) => {
         if (this.active === segment) this.active = null;
         cx.timer.after(400, (cx) => this.settle(cx));
@@ -281,11 +285,64 @@ export class Diff {
     const next = new Map();
     for (const run of this.layout.runs) {
       const key = `${run.line}:${run.count}`;
-      next.set(key, this.old.get(key) ?? this.make(this.doc.left.slice(run.line, run.line + run.count).join("\n"), true));
+      next.set(key, this.old.get(key) ?? this.makeOld(key, run));
       this.old.delete(key);
     }
     for (const state of this.old.values()) state.release();
     this.old = next;
+  }
+
+  makeOld(key, run) {
+    const state = this.make(this.doc.left.slice(run.line, run.line + run.count).join("\n"), true);
+    state.on("focus", () => { this.pointed = { side: "left", of: key }; });
+    return state;
+  }
+
+  place() {
+    const p = this.pointed;
+    if (!p || !this.layout) return null;
+    if (p.side === "left") {
+      const run = this.layout.runs.find((r) => `${r.line}:${r.count}` === p.of), state = this.old.get(p.of);
+      if (!run || !state) return null;
+      const within = lineOf(state.value(), state.selected_range().start);
+      return { side: "left", line: run.line + within, row: run.row + within, text: this.doc.left[run.line + within] ?? "" };
+    }
+    const i = this.segments.indexOf(p.of);
+    if (i < 0) return null;
+    const within = lineOf(p.of.text, p.of.state.selected_range().start), above = this.segments.slice(0, i).reduce((n, s) => n + this.countOf(s), 0);
+    return { side: "right", line: above + within, row: this.layout.segments[i] + within, text: splitLines(p.of.text)[within] ?? "" };
+  }
+
+  point(cx) {
+    const doc = this.doc, at = doc?.ready && !doc.blocked ? this.place() : null;
+    this.spot = at;
+    this.blame.look(cx, at && JSON.stringify([doc.key, at.side, at.line, this.turn ?? 0, doc.around?.seen ?? ""]), () => ({ cwd: doc.root, on: doc.on, line: at.line + 1, ...this.blamed(at.side) }));
+  }
+
+  blamed(side) {
+    const doc = this.doc, commit = doc.group === "commit";
+    if (side === "left") return { path: doc.from ?? doc.path, ...(commit ? { rev: doc.parent } : doc.group === "staged" ? { rev: "HEAD" } : { text: doc.leftRaw }) };
+    return { path: doc.path, ...(commit ? { rev: doc.hash } : { text: doc.dirty ? fromLf(this.text(), doc.eol) : doc.disk }) };
+  }
+
+  measure(size, gutter, beside) {
+    const at = this.spot;
+    if (!at || !this.blame.found || (at.side === "left" && !beside)) return null;
+    const text = at.text.replaceAll("\t", " ".repeat(this.doc.indent?.tab_size ?? 4));
+    const free = ((this.width - MIDDLE) / (beside ? 2 : 1) - gutter - text.length * size * 0.6) / size;
+    return { ...at, text, short: free < BLAME_SHORT, fits: free >= BLAME_LEAST };
+  }
+
+  blameLabel(id, t, options) {
+    return this.blame.label(id, t, { ...options, open: (root, file) => git.openDiff(root, this.doc.on, file) });
+  }
+
+  inline(side, t, size, H, gutter, beside) {
+    const at = this.measure(size, gutter, beside);
+    if (at?.side !== side || !at.fits) return null;
+    const low = at.row * H - this.scroll.offset().y > this.scroll.viewport_size().height / 2;
+    return h_flex().absolute().left(gutter).right(0).top(at.row * H).h(H).items_center().text_size(size).line_height(`${H}px`).whitespace_nowrap()
+      .child(div().flex_none().opacity(0).font_family(settings().font_family ?? "JetBrains Mono").child(at.text)).child(div().flex_1().min_w(0).pl(size * 2).pr(8).child(this.blameLabel(`sc-blame-${side}`, t, { short: at.short, anchor: low ? "bottom_left" : "top_left" })));
   }
 
   settle(cx) {
@@ -470,10 +527,10 @@ export class Diff {
   }
 
   numbers(first, count, t, size, H) {
-    return div().text_right().text_size(size).line_height(`${H}px`).text_color(t.muted).child(Array.from({ length: count }, (_, i) => first + i).join("\n"));
+    return div().text_right().font_family(settings().font_family ?? "JetBrains Mono").text_size(size).line_height(`${H}px`).text_color(t.muted).child(Array.from({ length: count }, (_, i) => first + i).join("\n"));
   }
 
-  column(side, t, size, H, gutter) {
+  column(side, t, size, H, gutter, beside) {
     const { layout, doc } = this, right = side === "right", color = right ? ADDED : REMOVED, out = [];
     const band = (row, count, bg, key) => out.push(div().id(`sc-${side}-${key}`).absolute().left(0).right(0).top(row * H).h(count * H).when(Boolean(bg), (e) => e.bg(bg + LINE).child(div().absolute().left(0).top(0).w(gutter - 8).h_full().bg(bg + NUMBER))).when(!bg, (e) => e.child(hatch(t.dim + "66"))));
     layout.blocks.forEach((block, i) => {
@@ -494,6 +551,8 @@ export class Diff {
     } else for (const run of layout.runs) place(`${run.line}:${run.count}`, run.row, run.count, run.line + 1, run.count, this.old.get(`${run.line}:${run.count}`));
     if (right && doc.disk === null && doc.group !== "staged") out.push(div().absolute().top(8).left(gutter).text_color(t.dim).child("This file was deleted"));
     if (!right && !doc.left.length) out.push(div().absolute().top(8).left(gutter).text_color(t.dim).child("This file is new"));
+    const blame = this.inline(side, t, size, H, gutter, beside);
+    if (blame) out.push(blame);
     return div().flex_1().min_w(0).h_full().relative().overflow_hidden().children(out);
   }
 
@@ -515,7 +574,7 @@ export class Diff {
     return iconButton(id, icon, `${tip}${what}`, t, () => this.turn(to), { enabled: Boolean(to) });
   }
 
-  header(t) {
+  header(t, crowded) {
     const doc = this.doc, staged = doc.group === "staged", blocks = this.layout?.blocks.length ?? 0;
     const name = git.base(doc.path), dir = git.folder(doc.path), path = git.join(doc.root, doc.path);
     return h_flex().h(38).flex_none().px(12).gap(8).items_center().border_b(1).border_color(t.border).text_size(12.5)
@@ -524,6 +583,7 @@ export class Diff {
       .when(Boolean(doc.dirty), (e) => e.child(div().id("sc-dirty").size(8).flex_none().rounded(4).bg(t.foreground).tooltip("Not saved yet (⌘S)")))
       .child(div().flex_none().text_size(11.5).text_color(statusColor(t, doc.status)).child(staged ? "Staged" : doc.group === "commit" ? `${statusWord[doc.status] ?? "Changed"} in ${doc.short}` : statusWord[doc.status] ?? ""))
       .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(dir))
+      .when(crowded, (e) => e.child(div().flex_none().max_w(240).min_w(0).text_size(11.5).child(this.blameLabel("sc-blame-top", t, { short: true, anchor: "top_right" }))))
       .when(doc.ready && !doc.blocked, (e) => e.child(div().flex_none().text_color(t.muted).child(blocks ? linesIn(blocks, "change", "changes") : "No changes")))
       .child(iconButton("sc-prev", "up", "Previous change (⌥⇧F5)", t, (cx) => this.step(-1, cx), { enabled: blocks > 0 }))
       .child(iconButton("sc-next", "down", "Next change (⌥F5)", t, (cx) => this.step(1, cx), { enabled: blocks > 0 }))
@@ -552,15 +612,16 @@ export class Diff {
       .on_size_change((s, cx) => { this.width = s.width / (Number(settings()?.zoom) || 1); cx.notify(); });
     const say = (text) => div().flex_1().flex().items_center().justify_center().p(24).text_color(t.dim).child(text);
     if (!doc) return root.child(say(this.none ?? "Pick a file under Changes"));
-    root.child(this.header(t));
+    const digits = doc.ready && this.layout ? String(Math.max(doc.left.length, this.lines().length)).length : 0, gutter = Math.ceil(Math.max(3, digits) * size * 0.62) + 20;
+    const beside = this.beside && this.width >= NARROW, crowded = this.measure(size, gutter, beside)?.fits === false;
+    root.child(this.header(t, crowded));
     if (doc.missed && doc.dirty) root.child(this.notice(t));
     if (doc.blocked) return root.child(say(doc.blocked));
     if (!doc.ready || !this.layout) return root.child(say("Loading…"));
-    const digits = String(Math.max(doc.left.length, this.lines().length)).length, gutter = Math.ceil(Math.max(3, digits) * size * 0.62) + 20;
-    const beside = this.beside && this.width >= NARROW, height = this.layout.rows * H;
-    const columns = h_flex().w_full().h(height).items_start().font_family(settings().font_family ?? "JetBrains Mono");
-    if (beside) columns.child(this.column("left", t, size, H, gutter));
-    columns.child(this.middle(t, H)).child(this.column("right", t, size, H, gutter));
+    const height = this.layout.rows * H;
+    const columns = h_flex().w_full().h(height).items_start();
+    if (beside) columns.child(this.column("left", t, size, H, gutter, beside));
+    columns.child(this.middle(t, H)).child(this.column("right", t, size, H, gutter, beside));
     return root.child(div().flex_1().min_h(0).relative()
       .child(div().id("sc-scroll").absolute().inset_0().overflow_y_scroll().track_scroll(this.scroll)
         .child(div().absolute().left(0).w(1).top(this.marker * H).h((this.markerRows ?? 1) * H))

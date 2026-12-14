@@ -73,3 +73,37 @@ export function commitUrl(remote, hash) {
   const part = host.includes("bitbucket") ? "commits" : host.includes("gitlab") ? "-/commit" : "commit";
   return `https://${host}/${m[2].split("/").map(encodeURIComponent).join("/")}/${part}/${hash}`;
 }
+
+export const hostName = (link) => (/\/\/[^/]*github\./.test(link) ? "GitHub" : /\/\/[^/]*gitlab\./.test(link) ? "GitLab" : "Bitbucket");
+
+export function parseBlame(text) {
+  const [head, ...rest] = text.split("\n"), [hash, line] = head.split(" ");
+  if (!/^[0-9a-f]{40,64}$/.test(hash)) return null;
+  if (/^0+$/.test(hash)) return { committed: false };
+  const end = rest.findIndex((row) => row.startsWith("\t"));
+  const about = Object.fromEntries(rest.slice(0, end).map((row) => { const at = row.indexOf(" "); return at < 0 ? [row, ""] : [row.slice(0, at), row.slice(at + 1)]; }));
+  const was = /^([0-9a-f]+) (.+)$/.exec(about.previous ?? "");
+  return {
+    committed: true, hash, line: Number(line), author: about.author, time: Number(about["author-time"]), subject: about.summary, path: about.filename,
+    previous: was ? { hash: was[1], path: was[2] } : null, text: rest[end].slice(1).replace(/\r$/, ""),
+  };
+}
+
+export function parseHunk(patch, line) {
+  let hunk = null;
+  for (const row of patch.split("\n")) {
+    const at = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(row);
+    if (at) {
+      if (hunk) break;
+      const first = Number(at[1]), count = at[2] === undefined ? 1 : Number(at[2]);
+      if (line >= first && line < first + count) hunk = { old: [], fresh: [], at: line - first };
+    } else if (hunk && row[0] === "-") hunk.old.push(row.slice(1).replace(/\r$/, ""));
+    else if (hunk && row[0] === "+") hunk.fresh.push(row.slice(1).replace(/\r$/, ""));
+  }
+  return hunk;
+}
+
+export function around(lines, at, most) {
+  const first = Math.max(0, Math.min(at - Math.floor(most / 2), lines.length - most));
+  return lines.slice(first, first + most).map((line, i) => ({ line, here: first + i === at }));
+}
