@@ -29,6 +29,7 @@ export class Commits {
 
   reset() {
     this.info = EMPTY;
+    this.branch = null;
     this.limit = PAGE;
     this.opened = new Set();
     this.files = new Map();
@@ -37,12 +38,13 @@ export class Commits {
   }
 
   async read(root, on, branch) {
-    if (!this.open) return;
+    const { open } = this;
     try {
-      this.info = await git.history(root, on, branch, this.limit);
+      this.info = await git.history(root, on, branch, open ? this.limit : 1);
+      this.branch = branch;
       this.error = null;
     } catch (e) { this.error = git.message(e); }
-    this.ready = true;
+    this.ready = open;
   }
 
   toggle(cx) {
@@ -69,6 +71,11 @@ export class Commits {
   sync(cx, what, work) {
     const { panel } = this, { root, on } = panel;
     cx.spawn((cx) => panel.act(cx, async () => { await work(root, on); git.changed(root, on); }, `Couldn't ${what}`));
+  }
+
+  get unpublished() {
+    const { info, panel } = this;
+    return Boolean(panel.root && panel.branch && this.branch === panel.branch && info.remote && !info.upstream && info.commits.length);
   }
 
   push() {
@@ -138,7 +145,10 @@ export class Commits {
     out.push(() => h_flex().h(ROW).flex_none().px(6).gap(6).items_center().text_color(t.muted)
       .child(glyph("cloud").size(14).flex_none().text_color(t.dim))
       .child(div().flex_none().child(this.state()))
-      .when(Boolean(info.fetched), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`Last fetched ${ago(info.fetched)}`))));
+      .when(this.unpublished, (e) => e.child(div().flex_1()).child(h_flex().id("sc-publish").h(20).px(8).gap(5).items_center().flex_none().rounded(5).bg(t.solid).text_color(t.solid_foreground).text_size(11.5)
+        .tooltip(`Create “${panel.branch}” on ${info.remote}`).when(panel.busy, (e) => e.opacity(0.5)).when(!panel.busy, (e) => e.cursor_pointer().hover((s) => s.opacity(0.88)).on_click(() => this.push()))
+        .child(glyph("publish").size(12).flex_none().text_color(t.solid_foreground)).child("Publish branch")))
+      .when(!this.unpublished && Boolean(info.fetched), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`Last fetched ${ago(info.fetched)}`))));
     if (!info.commits.length) out.push(note("No commits yet"));
     for (const commit of info.commits) {
       out.push(() => this.commitRow(commit, t));

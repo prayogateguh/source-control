@@ -231,7 +231,7 @@ export class Panel {
       cx.spawn(async (cx) => {
         await cx.sleep(0);
         const done = await this.act(cx, async () => { await git.push(p); git.changed(p.root, p.on); }, "Couldn't push");
-        if (done) notify({ title: `Pushed “${p.branch}” to ${p.remote}`, level: "success", timeout: 3000 });
+        if (done) notify({ title: `${p.publish ? "Published" : "Pushed"} “${p.branch}” to ${p.remote}`, level: "success", timeout: 3000 });
       });
     }
     const r = shared(`${MOD}.discard`);
@@ -268,7 +268,8 @@ export class Panel {
       })
       .child(h_flex().h(bare ? 32 : 42).flex_none().px(14).gap(8).items_center().text_size(12.5)
         .child(div().font_medium().child("Changes"))
-        .child(h_flex().flex_1().min_w(0).justify_end().when(Boolean(this.root), (e) => e.child(this.branchButton(t))))
+        .child(h_flex().flex_1().min_w(0).justify_end().when(Boolean(this.root), (e) => e.child(this.branchButton(t)))
+          .when(this.commits.unpublished, (e) => e.child(iconButton("sc-publish-branch", "publish", `Publish “${this.branch}” to ${this.commits.info.remote}`, t, () => this.commits.push(), { enabled: !this.busy }))))
         .child(iconButton("sc-refresh", "refresh", "Refresh", t, (cx) => this.refresh(cx))))
       .child(v_flex().flex_none().px(10).pb(8).gap(6)
         .child(div().id("sc-message").h(32).px(10).flex().items_center().rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text()
