@@ -48,9 +48,16 @@ export async function commit(root, on, text, all) {
   await write(root, on, ["commit", "-m", text]);
 }
 
-const KEEP = 'for p do if [ -f "$p" ] && [ ! -L "$p" ]; then git hash-object -w --no-filters -- "$p" || exit 1; else echo -; fi; done';
-const HASH = 'if [ -e "$1" ] || [ -L "$1" ]; then git hash-object --no-filters -- "$1"; else echo -; fi';
-const BACK = 'if [ "$2" = - ]; then rm -f -- "$1"; else git cat-file blob "$2" > "$1"; fi';
+const KEEP = `for p do
+  if [ -L "$p" ]; then h=$(readlink "$p" | git hash-object -w --stdin) || exit 1; echo "@$h"
+  elif [ -f "$p" ]; then h=$(git hash-object -w --no-filters -- "$p") || exit 1; if [ -x "$p" ]; then echo "$h+x"; else echo "$h"; fi
+  elif [ -e "$p" ]; then echo "?"; else echo -; fi
+done`;
+const BACK = `case "$2" in
+  -) rm -f -- "$1" ;;
+  @*) to=$(git cat-file blob "\${2#@}") && rm -f -- "$1" && ln -s "$to" "$1" ;;
+  *) if [ -L "$1" ]; then rm -f -- "$1"; fi; git cat-file blob "\${2%+x}" > "$1" && case "$2" in *+x) chmod +x "$1" ;; *) chmod a-x "$1" ;; esac ;;
+esac`;
 
 export const canTrash = (on) => !on && window()?.platform === "macos";
 
@@ -93,8 +100,8 @@ export async function undoDiscard() {
   const { root, on } = undo, missed = [];
   let back = 0;
   for (const { path, before, after } of undo.kept) {
-    const now = (await script(root, on, HASH, [path]).catch(() => "")).trim();
-    if (now !== after) { missed.push(path); continue; }
+    const now = (await script(root, on, KEEP, [path]).catch(() => "")).trim();
+    if (now !== after || before === "?") { missed.push(path); continue; }
     await script(root, on, BACK, [path, before]);
     back++;
   }
