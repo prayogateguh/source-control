@@ -141,7 +141,7 @@ export const around = (doc, was) => revisions(async (args) => {
 }, doc, was);
 
 export const branches = async (root, on) => parseBranches(await must(read(root, on, ["for-each-ref", "--sort=-committerdate", BRANCHES_FORMAT, "refs/heads", "refs/remotes"])));
-export const switchTo = ({ root, on, name, remote }) => write(root, on, ["switch", ...(remote ? ["--track"] : ["--no-guess"]), name]);
+export const switchTo = ({ root, on, name, remote, create }) => write(root, on, ["switch", ...(create ? ["--no-track", "-c"] : remote ? ["--track"] : ["--no-guess"]), name]);
 
 export const fetchFrom = (root, on, remote) => write(root, on, ["fetch", remote]);
 export const pull = (root, on) => write(root, on, ["pull", "--ff-only"]);

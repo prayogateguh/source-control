@@ -223,7 +223,7 @@ export class Panel {
     const b = shared(`${MOD}.switch`);
     if (b && b.owner === this.id && b.at !== this.switched) {
       this.switched = b.at;
-      cx.spawn(async (cx) => { await cx.sleep(0); await this.act(cx, async () => { await git.switchTo(b); git.changed(b.root, b.on); }, `Couldn't switch to “${b.name}”`); });
+      cx.spawn(async (cx) => { await cx.sleep(0); await this.act(cx, async () => { await git.switchTo(b); git.changed(b.root, b.on); }, `Couldn't ${b.create ? "create" : "switch to"} “${b.name}”`); });
     }
     const p = shared(`${MOD}.push`);
     if (p && p.owner === this.id && p.at !== this.pushed) {

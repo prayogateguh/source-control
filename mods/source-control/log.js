@@ -30,7 +30,14 @@ export function parseBranches(text) {
   }
   const here = new Set(local.map((b) => b.name));
   local.sort((a, b) => b.current - a.current);
-  return [...local, ...remote.filter((b) => !here.has(b.name.slice(b.name.indexOf("/") + 1)))];
+  return [...local, ...remote.map((b) => ({ ...b, short: b.name.slice(b.name.indexOf("/") + 1) })).map((b) => ({ ...b, here: here.has(b.short) }))];
+}
+
+const BAD_NAME = /[\x00-\x20\x7f~^:?*[\\]|\.\.|@\{|\/\/|^[-/]|^@$|^HEAD$|^refs\/|[/.]$|(^|\/)\.|\.lock(\/|$)/;
+
+export function newBranchName(text) {
+  const name = text.trim().replace(/\s+/g, "-");
+  return name && !BAD_NAME.test(name) ? name : null;
 }
 
 export function parseNames(text) {

@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRANCHES_FORMAT, LOG_FORMAT, ago, commitUrl, parseBranch, parseBranches, parseLog, parseNames } from "../log.js";
+import { BRANCHES_FORMAT, LOG_FORMAT, ago, commitUrl, newBranchName, parseBranch, parseBranches, parseLog, parseNames } from "../log.js";
 
 test("the log and the files of a commit are read from git", () => {
   const dir = mkdtempSync(join(tmpdir(), "source-control-"));
@@ -46,9 +46,21 @@ test("branches list the current one first and remote ones that aren't here yet",
     for (const name of ["main", "feature/a", "feature/b"]) git("update-ref", `refs/remotes/origin/${name}`, "HEAD");
     git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
     const now = list();
-    assert.deepEqual(now.map((b) => [b.name, b.current, b.remote]), [["main", true, false], ["feature/a", false, false], ["origin/feature/b", false, true]]);
+    assert.deepEqual(now.filter((b) => b.here).map((b) => b.short), ["feature/a", "main"]);
+    assert.deepEqual(now.filter((b) => !b.here).map((b) => [b.name, b.current, b.remote]), [["main", true, false], ["feature/a", false, false], ["origin/feature/b", false, true]]);
     assert.ok(now[0].time > 0);
   } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("new branch names follow git's rules", () => {
+  assert.equal(newBranchName("  my new  branch "), "my-new-branch");
+  assert.equal(newBranchName("   "), null);
+  assert.equal(newBranchName("@"), null);
+  for (const name of ["main", "feature/a", "fix-1.2", "a@b", "ünï", "a.b/c", "-a", "/a", "a/", "a//b", "a..b", "a.", ".a", "a/.b", "a.lock", "a.lock/b", "a~b", "a^b", "a:b", "a?b", "a*b", "a[b", "a\\b", "a@{b", "HEAD", "a\u007fb"]) {
+    let allowed = true;
+    try { execFileSync("git", ["check-ref-format", "--branch", name], { stdio: "ignore" }); } catch { allowed = false; }
+    assert.equal(newBranchName(name) !== null, allowed, name);
+  }
 });
 
 test("the branch says how far it is from its upstream", () => {
