@@ -12,6 +12,7 @@ A mod for the [Herdr](https://herdr.dev) app that turns the Changes panel into a
 - Undo your last discard. New files go to the Trash.
 - Commit from the panel.
 - Browse the branch's commits. Expand one to see its files, and click a file to see what that commit changed.
+- Step through a file's history with the previous and next revision buttons above the diff. Renames are followed.
 - Fetch, pull and push. Push asks first.
 - Unsaved edits are kept when you switch files. If a file changes on disk while you edit it, the mod asks which version to keep.
 

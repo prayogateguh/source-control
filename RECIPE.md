@@ -22,9 +22,9 @@ Click a changed file and it opens as a side-by-side diff you can type in. The Ch
 
 **The diff**, in its own tab named "Changes":
 
-- A 38 px header: icon, file name, a dot while there are unsaved edits, the status word, the folder, the number of changes, then buttons for previous change, next change, hide or show the old version, open in the editor, discard, stage and save.
+- A 38 px header: icon, file name, a dot while there are unsaved edits, the status word, the folder, the number of changes, then buttons for previous change, next change, previous revision, next revision, hide or show the old version, open in the editor, discard, stage and save.
 - Old version on the left, live file on the right, a 50 px strip between them. Code uses the app's font and size; a row is `ceil(size * 1.55)` px, so 21 px at size 13.
-- Removed lines sit on a red band (`theme().ansi1`) and added lines on a green band (`theme().ansi2`), both at alpha `2e`. Where one side has fewer lines, a diagonal hatch fills the gap so both sides stay level.
+- Removed lines sit on a red band (`#f85149`) and added lines on a green band (`#2ea043`), both at alpha `4d`, with the same color again at alpha `40` behind the line numbers. These are fixed, GitHub-like colors: a theme's own red and green are often too pale to see here. Where one side has fewer lines, a diagonal hatch fills the gap so both sides stay level.
 - In the strip, beside each change: an arrow to revert it and a plus to stage it.
 
 All colors come from `theme()`, so it follows the person's theme.
@@ -41,6 +41,7 @@ Agent statuses (working, blocked, done, idle) aren't shown. The panel follows th
 - **Discard:** asks first. Enter confirms, Escape cancels. A notification then offers undo for 12 seconds; the palette entry "Source Control: Undo Discard" works after that. New files go to the Trash.
 - **Commit:** takes the staged files only. With nothing staged it takes every change, new files included.
 - **Click a commit:** shows or hides its files. Click one of them for a read-only diff against the commit's first parent; the header says "Modified in d9e3d7c".
+- **Previous and next revision** (a left and a right chevron) walk one file through: its changes, its staged version, then each commit that touched it, newest first. They follow renames, are dimmed when there is nothing further, and their tooltips name the commit they lead to. Unsaved edits are kept.
 - **Hover a commit:** copy its hash, or open it on the web when the remote is on GitHub, GitLab or Bitbucket and the commit is pushed.
 - **Push** asks first and says how many commits go where. A branch that isn't on the remote yet is published. **Pull** only fast-forwards. A refusal from git shows as a notification.
 - 50 commits show at first; "Show more commits" adds 50. Whether the section is folded is remembered.
@@ -70,6 +71,7 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 | `confirm.js` | the discard and push dialogs |
 | `lines.js` | line diff, row layout, revert, line endings; no Herdr imports |
 | `log.js` | reads `git log` and branch output, ages, web links; no Herdr imports |
+| `revisions.js` | finds the revision before and after the one shown; no Herdr imports |
 | `status.js` | reads `git status`, builds the tree |
 | `git.js` | every git call, discard and undo |
 | `ui.js` | icons, colors, languages, buttons |
@@ -93,6 +95,7 @@ How the diff is drawn: the native `Editor` is transparent, so the bands and hatc
 - Turn off the editor's own line numbers, folding and wrapping, and draw the numbers yourself, or the rows drift from the bands.
 - Rebuild the stacked editors only after focus leaves them. Doing it while typing loses the cursor and the undo history.
 - An editor can scroll past its last line by half its own height, so one as tall as its text still scrolls inside itself and the text slides off the bands. Make it more than twice as tall as its text and clip the rest; then the wheel scrolls the shared area.
+- An editor keeps the syntax colors it was made with. Make the editors again when the theme changes, or text can vanish when light and dark mode switch.
 - Editors at full height don't scroll to the cursor, so move the shared scroll area yourself.
 - "Changes" compares the index with the file, and "Staged changes" compares HEAD with the index. Comparing HEAD with the file shows wrong changes for half-staged files.
 - Push with an explicit branch and target, so a `push.default` setting can't send more than the dialog says.
