@@ -76,6 +76,8 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 | `lines.js` | line diff, row layout, revert, line endings; no Herdr imports |
 | `log.js` | reads `git log`, branch and branch list output, ages, web links; no Herdr imports |
 | `revisions.js` | finds the revision before and after the one shown; no Herdr imports |
+| `longlist.js` | a scrolling list that draws only the rows near the ones on screen |
+| `rows.js` | works out which rows those are; no Herdr imports |
 | `status.js` | reads `git status`, builds the tree |
 | `git.js` | every git call, discard and undo |
 | `ui.js` | icons, colors, languages, buttons |
@@ -95,6 +97,7 @@ How the diff is drawn: the native `Editor` is transparent, so the bands and hatc
 
 ## Watch out
 
+- Herdr stops a render that takes too long ("interrupted"), and a thousand rows is enough. Draw only the rows near the ones on screen. `v_virtual_list` does that too, but its rows can't have their own buttons. Every row must be exactly 26 px high, or the list jumps.
 - `line_height` with a plain number is a multiplier. Pass `"21px"`.
 - Turn off the editor's own line numbers, folding and wrapping, and draw the numbers yourself, or the rows drift from the bands.
 - Rebuild the stacked editors only after focus leaves them. Doing it while typing loses the cursor and the undo history.
