@@ -97,7 +97,7 @@ export class Commits {
   commitRow(commit, t) {
     const { info, panel } = this, { hash, short, author, email, subject, time } = commit, key = `@${hash}`;
     const open = this.opened.has(hash), hot = panel.hot === key, waiting = info.unpushed.has(hash);
-    const who = email && email === info.me ? "You" : author, tip = Boolean(info.upstream) && commit.refs.includes(`refs/remotes/${info.upstream}`);
+    const who = email && email === info.me ? "You" : author, name = [...who].length > 12 ? `${[...who].slice(0, 11).join("").trim()}…` : who, tip = Boolean(info.upstream) && commit.refs.includes(`refs/remotes/${info.upstream}`);
     const link = waiting || !info.url ? null : commitUrl(info.url, hash);
     return h_flex().id(`sc-${key}`).h(ROW).flex_none().px(6).gap(6).items_center().rounded(6).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_hover((over, cx) => panel.hover(key, over, cx)).on_click((_e, cx) => this.expand(commit, cx))
@@ -107,7 +107,7 @@ export class Commits {
       .when(waiting, (e) => e.child(glyph("up").size(12).flex_none().text_color(t.accent)))
       .when(tip, (e) => e.child(h_flex().flex_none().h(16).px(5).gap(3).items_center().rounded(4).bg(t.raised).text_size(10.5).text_color(t.muted).child(glyph("cloud").size(10)).child(info.remote)))
       .child(div().flex_1().min_w(0).truncate().child(subject))
-      .when(!hot, (e) => e.child(div().flex_none().max_w(130).truncate().text_size(11).text_color(t.dim).child(`${who}, ${ago(time)}`)))
+      .when(!hot, (e) => e.child(div().flex_none().text_size(11).text_color(t.dim).child(`${name}, ${ago(time)}`)))
       .when(hot, (e) => e.child(iconButton(`sc-copy-${hash}`, "copy", `Copy ${short}`, t, (cx) => { cx.write_to_clipboard(hash); notify({ title: `Copied ${short}`, level: "success", timeout: 2000 }); })))
       .when(hot && Boolean(link), (e) => e.child(iconButton(`sc-web-${hash}`, "globe", "Open on the web", t, (cx) => cx.open_url(link))));
   }
