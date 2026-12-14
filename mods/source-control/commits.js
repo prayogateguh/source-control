@@ -1,12 +1,14 @@
 import { div, image } from "gpui-kit";
-import { Scrollbar, h_flex, v_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { notify, shared, spaces } from "herdr";
 import { askPush } from "./confirm.js";
 import * as git from "./git.js";
 import { ago, commitUrl } from "./log.js";
+import { LongList } from "./longlist.js";
+import { ROW } from "./rows.js";
 import { fileIcon, glyph, iconButton, statusColor, statusWord } from "./ui.js";
 
-const ROW = 26, PAGE = 50;
+const PAGE = 50;
 const EMPTY = { commits: [], more: false, upstream: "", remote: "", remoteRef: "", ahead: 0, behind: 0, unpushed: new Set() };
 const amount = (n) => `${n} ${n === 1 ? "commit" : "commits"}`;
 
@@ -20,6 +22,7 @@ function tintOf(t, text) {
 export class Commits {
   constructor(panel) {
     this.panel = panel;
+    this.list = new LongList("sc-log");
     this.open = localStorage.getItem("commits") !== "closed";
     this.reset();
   }
@@ -128,25 +131,25 @@ export class Commits {
   }
 
   rows(t) {
-    const { info, panel } = this, out = [], note = (text, left = 8) => div().pl(left).py(5).text_size(12).text_color(t.dim).child(text);
+    const { info, panel } = this, out = [], note = (text, left = 8) => () => h_flex().h(ROW).flex_none().pl(left).text_size(12).text_color(t.dim).child(text);
     if (this.error) return [note(this.error)];
     if (!panel.root) return [];
     if (!this.ready) return [note("Loading commits…")];
-    out.push(h_flex().h(ROW).flex_none().px(6).gap(6).items_center().text_color(t.muted)
+    out.push(() => h_flex().h(ROW).flex_none().px(6).gap(6).items_center().text_color(t.muted)
       .child(glyph("cloud").size(14).flex_none().text_color(t.dim))
       .child(div().flex_none().child(this.state()))
       .when(Boolean(info.fetched), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`Last fetched ${ago(info.fetched)}`))));
     if (!info.commits.length) out.push(note("No commits yet"));
     for (const commit of info.commits) {
-      out.push(this.commitRow(commit, t));
+      out.push(() => this.commitRow(commit, t));
       if (!this.opened.has(commit.hash)) continue;
       const { list, error } = this.files.get(commit.hash) ?? {};
       if (!list) out.push(note(error ?? "Loading files…", 30));
       else if (!list.length) out.push(note("No changed files", 30));
-      else out.push(...list.slice(0, 500).map((file) => this.fileRow(commit, file, t)));
+      else out.push(...list.slice(0, 500).map((file) => () => this.fileRow(commit, file, t)));
       if (list?.length > 500) out.push(note(`And ${list.length - 500} more files`, 30));
     }
-    if (info.more) out.push(div().id("sc-more").h(ROW).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover))
+    if (info.more) out.push(() => div().id("sc-more").h(ROW).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { this.limit += PAGE; panel.refresh(cx); }).child("Show more commits"));
     return out;
   }
@@ -154,8 +157,6 @@ export class Commits {
   render(t) {
     return v_flex().min_h(0).border_t(1).border_color(t.border).when(this.open, (e) => e.flex_1()).when(!this.open, (e) => e.flex_none())
       .child(this.header(t))
-      .when(this.open, (e) => e.child(div().flex_1().min_h(0).relative()
-        .child(v_flex().id("sc-log").absolute().inset_0().overflow_y_scroll().px(6).pb(6).children(this.rows(t)))
-        .child(Scrollbar.vertical("sc-log").absolute().inset_0())));
+      .when(this.open, (e) => e.child(this.list.render(this.rows(t), (e) => e.px(6).pb(6))));
   }
 }

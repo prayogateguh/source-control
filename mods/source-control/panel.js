@@ -1,15 +1,17 @@
 import { div, image } from "gpui-kit";
-import { Input, InputState, Scrollbar, h_flex, v_flex } from "gpui-base";
+import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, exec, focused, nextCommand, notify, panes, props, shared, spaces, theme, watchFolder, window } from "herdr";
 import { pickBranch } from "./branches.js";
 import { Commits } from "./commits.js";
 import { askDiscard } from "./confirm.js";
 import * as git from "./git.js";
+import { LongList } from "./longlist.js";
+import { ROW } from "./rows.js";
 import { parseStatus, treeRows } from "./status.js";
 import { fileIcon, glyph, iconButton, statusColor, statusWord } from "./ui.js";
 
 const { MOD } = git;
-const ROW = 26, POLL = 10000;
+const POLL = 10000;
 const held = new Map();
 const NONE = { conflicts: [], staged: [], changes: [], limited: false };
 
@@ -38,6 +40,8 @@ export class Panel {
     this.folded = new Set();
     this.hot = null;
     this.message = "";
+    this.list = new LongList("sc-list");
+    this.trees = new Map();
     this.commits = new Commits(this);
     this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Commit message" });
@@ -50,6 +54,7 @@ export class Panel {
     this.refresh(cx);
     cx.timer.every(500, (cx) => {
       this.take(cx);
+      if (window()?.visible !== false) { this.list.follow(cx); this.commits.list.follow(cx); }
       if (window()?.active === false) return;
       if (keyOf(location()) !== this.key || (this.dirty && Date.now() >= this.nextAt) || Date.now() >= this.pollAt) this.refresh(cx);
     });
@@ -148,9 +153,23 @@ export class Panel {
 
   group(title, name, files, t, out) {
     if (!files.length) return;
+    out.push(() => this.groupRow(title, name, files, t));
+    if (this.folded.has(`#${name}`)) return;
+    for (const row of this.tree(files, name)) out.push(() => (row.dir ? this.folderRow(row, t) : this.fileRow(row, t)));
+  }
+
+  tree(files, name) {
+    const known = this.trees.get(name);
+    if (known?.files === files && known.folded === this.folded) return known.rows;
+    const rows = treeRows(files, this.folded, name);
+    this.trees.set(name, { files, folded: this.folded, rows });
+    return rows;
+  }
+
+  groupRow(title, name, files, t) {
     const key = `#${name}`, open = !this.folded.has(key), hot = this.hot === key;
-    const tracked = files.filter((f) => !f.untracked);
-    out.push(h_flex().id(`sc-${key}`).h(ROW).flex_none().px(6).gap(6).items_center().rounded(6).cursor_pointer()
+    const tracked = hot ? files.filter((f) => !f.untracked) : [];
+    return h_flex().id(`sc-${key}`).h(ROW).flex_none().px(6).gap(6).items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_hover((on, cx) => this.hover(key, on, cx)).on_click((_e, cx) => this.fold(key, cx))
       .child(glyph(open ? "chevron-down" : "chevron-right").size(12).flex_none().text_color(t.dim))
       .child(div().flex_1().min_w(0).truncate().font_medium().child(title))
@@ -158,9 +177,7 @@ export class Panel {
       .when(hot && name !== "conflicts", (e) => e.child(name === "staged"
         ? iconButton("sc-unstage-all", "minus", "Unstage all", t, (cx) => this.move(files, false, cx))
         : iconButton("sc-stage-all", "plus", "Stage all", t, (cx) => this.move(files, true, cx))))
-      .child(div().flex_none().px(6).rounded(8).bg(t.raised).text_size(11).text_color(t.muted).child(String(files.length))));
-    if (!open) return;
-    for (const row of treeRows(files, this.folded, name)) out.push(row.dir ? this.folderRow(row, t) : this.fileRow(row, t));
+      .child(div().flex_none().px(6).rounded(8).bg(t.raised).text_size(11).text_color(t.muted).child(String(files.length)));
   }
 
   folderRow(row, t) {
@@ -196,6 +213,7 @@ export class Panel {
 
   fold(key, cx) {
     if (!this.folded.delete(key)) this.folded.add(key);
+    this.trees.clear();
     cx.notify();
   }
 
@@ -257,10 +275,8 @@ export class Panel {
           .child(Input.new(this.input).h_full().text_size(12.5).text_color(t.foreground)))
         .child(div().id("sc-commit").h(30).flex().items_center().justify_center().gap(6).rounded(8).bg(enabled ? t.solid : t.raised)
           .text_color(enabled ? t.solid_foreground : t.dim).text_size(12.5).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(label)))
-      .child(div().flex_1().min_h(0).relative().border_t(1).border_color(t.border)
-        .child(v_flex().id("sc-list").absolute().inset_0().overflow_y_scroll().p(6).children(rows)
-          .when(!rows.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error ?? (this.root ? "No changes" : "Loading changes…")))))
-        .child(Scrollbar.vertical("sc-list").absolute().inset_0()))
+      .child(this.list.render(rows, (e) => e.p(6)
+        .when(!rows.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error ?? (this.root ? "No changes" : "Loading changes…"))))).border_t(1).border_color(t.border))
       .when(limited, (e) => e.child(div().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 2,000 changes")))
       .child(this.commits.render(t));
   }
