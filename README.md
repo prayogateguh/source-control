@@ -52,7 +52,7 @@ They work while the panel or the diff has the keyboard. Switching branch, both r
 
 - **With nothing staged, Commit takes every change**, new files included. The button says how many files it will commit.
 - Reverting one change saves the file at once, unless it already had unsaved edits.
-- Switching branches keeps your uncommitted changes. If they would be overwritten, git refuses and the mod shows its message.
+- Switching branches keeps your uncommitted changes. If they would be overwritten, git refuses, and the mod says how many files are in the way.
 - Pull only fast-forwards. If both sides have new commits, git refuses and the mod shows its message.
 - Only the last discard can be undone, and only until Herdr restarts.
 - The cursor and a selection can't cross a hatched gap on the right side.

@@ -43,8 +43,9 @@ Agent statuses (working, blocked, done, idle) aren't shown. The panel follows th
 - **Click a commit:** shows or hides its files. Click one of them for a read-only diff against the commit's first parent; the header says "Modified in d9e3d7c".
 - **Previous and next revision** (a left and a right chevron) walk one file through: its changes, its staged version, then each commit that touched it, newest first. They follow renames, are dimmed when there is nothing further, and their tooltips name the commit they lead to. Unsaved edits are kept.
 - **Hover a commit:** copy its hash, or open it on the web when the remote is on GitHub, GitLab or Bitbucket and the commit is pushed.
-- **Click the branch name:** a 340 px popup with a search field and the branches: the current one first with a check, then local ones by latest commit, then remote ones that have no local branch, with a cloud. Click one, or use the arrow keys and Enter, to switch to it. A remote one gets a local branch that tracks it. When the typed name isn't a branch yet, the last row is "Create “name”" with "from main" in dim text; it makes the branch from the current one and switches to it. Spaces become dashes, and a name git doesn't allow isn't offered. Uncommitted changes come along; if git refuses, its message shows as a notification and nothing changes.
+- **Click the branch name:** a 340 px popup with a search field and the branches: the current one first with a check, then local ones by latest commit, then remote ones that have no local branch, with a cloud. Click one, or use the arrow keys and Enter, to switch to it. A remote one gets a local branch that tracks it. When the typed name isn't a branch yet, the last row is "Create “name”" with "from main" in dim text; it makes the branch from the current one and switches to it. Spaces become dashes, and a name git doesn't allow isn't offered. Uncommitted changes come along; if git refuses, a notification says why and nothing changes.
 - **Push** asks first and says how many commits go where. A branch that isn't on the remote yet is published, with its upstream set: from the push button, "Publish branch" or the cloud beside the branch name, which shows even when Commits is folded. A new branch is never published by itself. **Pull** only fast-forwards. A refusal from git shows as a notification.
+- **Errors from git** are put in plain words, at most a few lines: "60 new files here would be overwritten: a.js, b.js and 58 more. Commit, stash or discard them first." The same goes for a wrong account, no connection, a rejected push and a branch open in another worktree. Anything else shows git's own words, cut to five lines.
 - 50 commits show at first; "Show more commits" adds 50. Whether the section is folded is remembered.
 - **The file changes on disk during an edit:** a bar offers "Use the file on disk" or "Save my version". Nothing is overwritten before the person picks.
 - **Keys**, while the panel or the diff has the keyboard: `cmd-s` saves, `alt-f5` and `alt-shift-f5` go to the next and previous change, `alt-f6` and `alt-shift-f6` to the next and previous revision, and `cmd-shift-b` opens the branch list in the middle of the window.
@@ -80,6 +81,7 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 | `rows.js` | works out which rows those are; no Herdr imports |
 | `status.js` | reads `git status`, builds the tree |
 | `git.js` | every git call, discard and undo |
+| `errors.js` | puts git's errors in plain words; no Herdr imports |
 | `ui.js` | icons, colors, languages, buttons |
 | `test/` | `node --test mods/source-control/test/` |
 
@@ -136,7 +138,7 @@ Built and tried on Herdr 0.1.21 for macOS.
 - A CRLF file is still CRLF after an edit and a save.
 - With something staged, a commit contains only that.
 - Opening a commit lists the same files as `git show --name-status`, the first commit of a repository too.
-- Switching to a branch that would overwrite an uncommitted change shows git's message and leaves the branch and the file as they were.
+- Switching to a branch that would overwrite an uncommitted change says how many files are in the way and leaves the branch and the file as they were.
 - Choosing a branch that is only on the remote creates a local one that tracks it.
 - Typing a name that isn't a branch and pressing Enter creates it at the current commit, with uncommitted changes still there and no upstream.
 - After a local commit the section says "1 to push"; after the push, "Up to date with origin".
