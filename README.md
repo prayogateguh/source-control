@@ -18,6 +18,7 @@ A mod for the [Herdr](https://herdr.dev) app that turns the Changes panel into a
 - Step through a file's history with the previous and next revision buttons above the diff. Renames are followed.
 - Click a line on either side of the diff to see who last changed it, when and why. Rest the pointer on that text for the change itself, with buttons to copy the commit's hash, open the file's changes in that commit, and open the commit on GitHub, GitLab or Bitbucket.
 - Get both from a file open in the editor: a ‹ button to what last changed in it, and who changed the line you're on. This needs [a small patch](#history-and-blame-in-the-editor).
+- See how many commits wait to be pulled and pushed beside the branch name, like `10↓ 0↑`. The refresh button checks the remote for new ones.
 - Fetch, pull and push. Push asks first.
 - Unsaved edits are kept when you switch files. If a file changes on disk while you edit it, the mod asks which version to keep.
 
@@ -67,7 +68,7 @@ They work while the panel or the diff has the keyboard. Switching branch, both r
 
 Built and tried on Herdr 0.1.21 for macOS. New files can be discarded only on a Mac.
 
-The mod runs `git`, `sh`, `test` and `/usr/bin/trash`, and reads and writes files in the repository you're working in. It reaches the network only through git, when you fetch, pull or push. A commit, a push or a branch switch also runs your repository's own git hooks.
+The mod runs `git`, `sh`, `test` and `/usr/bin/trash`, and reads and writes files in the repository you're working in. It reaches the network only through git, when you refresh, fetch, pull or push. A commit, a push or a branch switch also runs your repository's own git hooks.
 
 ## Find File
 

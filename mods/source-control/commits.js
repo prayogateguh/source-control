@@ -80,6 +80,23 @@ export class Commits {
     return Boolean(panel.root && panel.branch && this.branch === panel.branch && info.remote && !info.upstream && info.commits.length);
   }
 
+  get pending() {
+    const { info, panel } = this;
+    return Boolean(panel.root && panel.branch && this.branch === panel.branch && info.upstream && (info.ahead || info.behind));
+  }
+
+  check(cx) {
+    const { remote } = this.info;
+    if (remote && !this.panel.busy) this.sync(cx, `check ${remote}`, (root, on) => git.fetchFrom(root, on, remote));
+    else this.panel.refresh(cx);
+  }
+
+  counts(t) {
+    const { ahead, behind, upstream } = this.info;
+    return h_flex().id("sc-pending").h(22).px(4).gap(5).items_center().flex_none().text_color(t.muted).tooltip(`${this.state()} (${upstream})`)
+      .child(`${behind}↓`).child(`${ahead}↑`);
+  }
+
   push() {
     const { panel, info } = this, { branch } = panel;
     const request = { owner: panel.id, root: panel.root, on: panel.on, branch, remote: info.remote, ref: info.remoteRef || `refs/heads/${branch}`, publish: !info.upstream };
