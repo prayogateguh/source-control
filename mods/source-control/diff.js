@@ -238,7 +238,10 @@ export class Diff {
   }
 
   size() { return Number(settings()?.font_size) || 13; }
-  row() { return Math.ceil(this.size() * 1.55); }
+  row() {
+    const zoom = Number(settings()?.zoom) || 1;
+    return Math.round(Math.ceil(this.size() * 1.55) * zoom) / zoom;
+  }
 
   valueOf(s) { return s.state.value(); }
   countOf(s) { return s.text === "" && !s.blank ? 0 : splitLines(s.text).length; }
