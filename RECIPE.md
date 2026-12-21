@@ -25,7 +25,8 @@ Click a changed file and it opens as a side-by-side diff you can type in. The Ch
 - A 38 px header: icon, file name, a dot while there are unsaved edits, the status word, the folder, the number of changes, then buttons for previous change, next change, previous revision, next revision, hide or show the old version, open in the editor, discard, stage and save.
 - Old version on the left, live file on the right, a 50 px strip between them. Code uses the app's font and size; a row is `ceil(size * 1.55)` px, so 21 px at size 13.
 - Removed lines sit on a red band (`#f85149`) and added lines on a green band (`#2ea043`), both at alpha `4d`, with the same color again at alpha `40` behind the line numbers. These are fixed, GitHub-like colors: a theme's own red and green are often too pale to see here. Where one side has fewer lines, a diagonal hatch fills the gap so both sides stay level.
-- In the strip, beside each change: an arrow to revert it and a plus to stage it.
+- At the right edge, a 100 px minimap: the right side's text in 2 px rows with its syntax colors, a green band on added lines and a red one where lines were only removed, and a shaded slider over the part on screen. A deleted file shows its old text. The minimap is hidden when the diff is narrower than 700 px. After it a 14 px strip marks every change over the whole height, red in the left half and green in the right, at least 3 px high, with the scrollbar on top.
+- In the strip between the sides, beside each change: an arrow to revert it and a plus to stage it.
 
 All colors come from `theme()`, so it follows the person's theme.
 
@@ -36,6 +37,7 @@ Agent statuses (working, blocked, done, idle) aren't shown. The panel follows th
 - **Click a file:** opens its diff. Each space keeps one Changes tab and reuses it.
 - **Hover a file:** shows open in the editor, discard and stage, or unstage for a staged file. **Hover a folder:** shows discard and stage, or unstage in Staged changes, for every listed file under it, folded or not. Discarding a folder includes its new files, and the dialog says how many files go back and how many go to the Trash. Where there is no Trash (another machine, or not a Mac), new files stay. Folders under Conflicts have no buttons. Hovering a group header shows stage all or unstage all, and discard all for Changes, which leaves new files alone.
 - **Type on the right:** the bands and gaps follow as you type. Nothing is written until `cmd-s` or the save button. Unsaved edits are kept per file, also across a restart.
+- **Click the minimap** to put that place in the middle of the view, or drag its slider to scroll. The wheel works on it too. In a long file the minimap scrolls along, so the slider reaches both ends.
 - **Revert a change:** puts the old lines back, and saves at once unless the file already had unsaved edits.
 - **Stage a change:** stages only that change. In a staged file's diff the button is a minus and unstages it.
 - **Discard:** asks first. Enter confirms, Escape cancels. A notification then offers undo for 12 seconds; the palette entry "Source Control: Undo Discard" works after that. New files go to the Trash.
@@ -79,6 +81,7 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 | `commits.js` | the Commits section |
 | `confirm.js` | the discard and push dialogs |
 | `lines.js` | line diff, row layout, revert, line endings; no Herdr imports |
+| `minimap.js` | works out the minimap's text, slider and marks; no Herdr imports |
 | `log.js` | reads `git log`, branch and branch list output, ages, web links; no Herdr imports |
 | `blame.js` | asks git who last changed a line, and draws that text and its card |
 | `revisions.js` | finds the revision before and after the one shown; no Herdr imports |
@@ -101,6 +104,8 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 **Art:** small line icons in the mod folder, and file icons from Material Icon Theme (MIT, license in `icons/`).
 
 How the diff is drawn: the native `Editor` is transparent, so the bands and hatches sit behind live text. Gaps can't be drawn inside an editor, so the right side is several editors stacked, split only where more lines were removed than added. All of them have their full height inside one shared scroll area, which keeps the sides in step. Sideways, each editor is as wide as the longest line of either side, inside a scroll area per side, and both areas track one `ScrollHandle`. The changed words are bands too: the line's text drawn again in a clear color behind the editor, with a background on the changed parts, so they fit any font.
+
+The minimap is one more read-only `Editor` at font size 1.8, its text laid out in the diff's rows with empty lines in the gaps. It gets new text at most every 150 ms while typing. A transparent layer on top takes the mouse.
 
 ## Watch out
 
