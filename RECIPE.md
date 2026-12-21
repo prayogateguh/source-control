@@ -100,7 +100,7 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 
 **Art:** small line icons in the mod folder, and file icons from Material Icon Theme (MIT, license in `icons/`).
 
-How the diff is drawn: the native `Editor` is transparent, so the bands and hatches sit behind live text. Gaps can't be drawn inside an editor, so the right side is several editors stacked, split only where more lines were removed than added. All of them have their full height inside one shared scroll area, which keeps the sides in step.
+How the diff is drawn: the native `Editor` is transparent, so the bands and hatches sit behind live text. Gaps can't be drawn inside an editor, so the right side is several editors stacked, split only where more lines were removed than added. All of them have their full height inside one shared scroll area, which keeps the sides in step. Sideways, each editor is as wide as the longest line of either side, inside a scroll area per side, and both areas track one `ScrollHandle`. The changed words are bands too: the line's text drawn again in a clear color behind the editor, with a background on the changed parts, so they fit any font.
 
 ## Watch out
 
@@ -110,7 +110,9 @@ How the diff is drawn: the native `Editor` is transparent, so the bands and hatc
 - Rebuild the stacked editors only after focus leaves them. Doing it while typing loses the cursor and the undo history.
 - An editor can scroll past its last line by half its own height, so one as tall as its text still scrolls inside itself and the text slides off the bands. Make it more than twice as tall as its text and clip the rest; then the wheel scrolls the shared area.
 - An editor keeps the syntax colors it was made with. Make the editors again when the theme changes, or text can vanish when light and dark mode switch.
-- Editors at full height don't scroll to the cursor, so move the shared scroll area yourself.
+- Editors at full height and width don't scroll to the cursor, so move the shared scroll areas yourself, down and sideways.
+- `overflow_x_scroll` also takes a vertical wheel, and `overflow_y_scroll` a sideways one. Nested, one gesture moves both. Use `overflow_scroll` for both areas, with content that only overflows one way.
+- Work out the changed words only for the rows near the ones on screen, or a large diff is interrupted.
 - "Changes" compares the index with the file, and "Staged changes" compares HEAD with the index. Comparing HEAD with the file shows wrong changes for half-staged files.
 - Push with an explicit branch and target, so a `push.default` setting can't send more than the dialog says.
 - Remote addresses can hold a password. Build web links from the host and path only.

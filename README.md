@@ -7,6 +7,7 @@ A mod for the [Herdr](https://herdr.dev) app that turns the Changes panel into a
 ## Features
 
 - Edit the live file inside the diff and save with `cmd-s`.
+- Both sides scroll together, down and sideways, and the exact words that changed are highlighted inside each changed line.
 - Revert or stage a single change with the buttons between the two sides.
 - Open, discard, stage or unstage whole files from the list.
 - Discard, stage or unstage a whole folder at once. Discarding a folder includes its new files.
