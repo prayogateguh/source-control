@@ -6,12 +6,14 @@ import { askDiscard } from "./confirm.js";
 import { explain } from "./errors.js";
 import * as git from "./git.js";
 import { columnsOf, diffLines, eolOf, fromLf, layoutRows, lineOf, lineStart, mostColumns, replaceHunk, revertEdit, segmentsOf, splitLines, splitPoints, toLf, wordMarks } from "./lines.js";
+import { changedRows, dragTo, goneRows, jumpTo, miniText, miniView, rulerMarks } from "./minimap.js";
 import { fileIcon, iconButton, language, statusColor, statusWord } from "./ui.js";
 
 const { MOD } = git;
 const MOST_LINES = 12000, NARROW = 560, MIDDLE = 50, SPARE = 8, FRESH = 10000, BLAME_SHORT = 20, BLAME_LEAST = 8;
 const ADDED = "#2ea043", REMOVED = "#f85149", LINE = "38", NUMBER = "40", WORD = "70";
 const MOST_MARKED = 400, MOST_KEPT = 2000, MOST_PAIRED = 400, AHEAD = 60, CHAR = 0.62, INSET = 5, CLEAR = "#00000000";
+const MINI_ROW = 2, MINI_FONT = 1.8, MINI_WIDTH = 100, MINI_LEAST = 700, RULER = 14, TAIL = 4, MINI_BAND = "66", RULER_MARK = "cc";
 const keyOf = (o) => JSON.stringify([o.root, o.on, o.path, o.group, ...(o.group === "commit" ? [o.hash, o.from] : [])]);
 const paletteOf = () => { const t = theme(); return [t.foreground, t.muted, t.dim, t.ansi1, t.ansi2, t.ansi3, t.ansi4, t.ansi5, t.ansi6].join(); };
 const BINARY = "This is a binary file, so there is no text to compare";
@@ -52,13 +54,15 @@ export class Diff {
     this.old = new Map();
     this.blame = new Blame();
     this.pointed = null;
+    this.mini = null;
+    this.drag = null;
     if (checking()) return;
     this.seen = shared(`${MOD}.changed`)?.at;
     try { this.drafts = new Map(JSON.parse(localStorage.getItem("drafts") ?? "[]")); } catch { this.drafts = new Map(); }
     git.installed("file-editor").then((yes) => { this.editor = yes; });
     this.follow(cx);
     this.ask(cx);
-    cx.timer.every(150, (cx) => { this.recolor(cx); this.chase(cx); this.keepUp(cx); this.point(cx); this.take(cx); });
+    cx.timer.every(150, (cx) => { this.recolor(cx); this.shrink(cx); this.chase(cx); this.keepUp(cx); this.point(cx); this.take(cx); });
     cx.timer.every(2000, (cx) => { if (window()?.active !== false) this.recheck(cx); });
     cx.spawn(async (cx) => {
       for (;;) {
@@ -106,6 +110,9 @@ export class Diff {
     for (const state of this.old.values()) state.release();
     this.segments = [];
     this.old = new Map();
+    this.mini?.state.release();
+    this.mini = null;
+    this.drag = null;
     this.layout = null;
     this.pointed = null;
   }
@@ -183,6 +190,7 @@ export class Diff {
           this.arrange(diffLines(doc.left, lines));
           cx.timer.after(400, (cx) => this.settle(cx));
         } else this.build(lines, cx);
+        this.shrink(cx);
         const top = this.layout.blocks[0];
         this.at = undefined;
         if (first) this.revealColumn(0, cx);
@@ -230,7 +238,7 @@ export class Diff {
     });
   }
 
-  make(text, readonly) {
+  make(text, readonly, options = {}) {
     const t = theme(), family = settings().font_family;
     return EditorState.new({
       language: language(this.doc.path), value: text, readonly, line_numbers: false, folding: false, soft_wrap: false,
@@ -239,6 +247,7 @@ export class Diff {
         keyword: t.ansi5, string: t.ansi2, "string.escape": t.ansi6, comment: t.muted, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6, boolean: t.ansi1,
         variable: t.foreground, operator: t.ansi6, punctuation: t.muted, heading: t.ansi5, list: t.ansi5, code: t.ansi2, quote: t.muted, link: t.ansi4, strong: t.ansi3, emphasis: t.ansi6,
       },
+      ...options,
     });
   }
 
@@ -282,7 +291,21 @@ export class Diff {
 
   recolor(cx) {
     if (!this.doc?.ready || this.doc.blocked || !this.layout || this.palette === paletteOf()) return;
+    this.mini?.state.release();
+    this.mini = null;
     this.build(this.lines(), cx);
+    cx.notify();
+  }
+
+  shrink(cx) {
+    if (!this.doc?.ready || this.doc.blocked || !this.layout || this.mini?.of === this.layout) return;
+    const { left, disk, indent } = this.doc, { runs, segments, rows } = this.layout, tab = indent?.tab_size, old = disk === null && !this.lines().length;
+    const text = old ? miniText(left, runs.map((r) => r.count), runs.map((r) => r.row), rows, tab) : miniText(this.lines(), this.segments.map((s) => this.countOf(s)), segments, rows, tab);
+    if (!this.mini) this.mini = { state: this.make(text, true, { font_size: MINI_FONT, tab_size: 16, hard_tabs: false }) };
+    else if (this.mini.text !== text) this.mini.state.set_value(text);
+    this.mini.text = text;
+    this.mini.of = this.layout;
+    this.mini.old = old;
     cx.notify();
   }
 
@@ -335,11 +358,14 @@ export class Diff {
     return { path: doc.path, ...(commit ? { rev: doc.hash } : { text: doc.dirty ? fromLf(this.text(), doc.eol) : doc.disk }) };
   }
 
+  mapped() { return this.width >= MINI_LEAST; }
+  codeWidth() { return this.width - RULER - (this.mapped() ? MINI_WIDTH : 0); }
+
   measure(size, gutter, beside) {
     const at = this.spot;
     if (!at || !this.blame.found || (at.side === "left" && !beside)) return null;
     const text = at.text.replaceAll("\t", " ".repeat(this.doc.indent?.tab_size ?? 4));
-    const free = ((this.width - MIDDLE) / (beside ? 2 : 1) - gutter - text.length * size * 0.6) / size;
+    const free = ((this.codeWidth() - MIDDLE) / (beside ? 2 : 1) - gutter - text.length * size * 0.6) / size;
     return { ...at, text, short: free < BLAME_SHORT, fits: free >= BLAME_LEAST };
   }
 
@@ -351,7 +377,7 @@ export class Diff {
     const at = this.measure(size, gutter, beside);
     if (at?.side !== side || !at.fits) return null;
     const low = at.row * H - this.scroll.offset().y > this.scroll.viewport_size().height / 2;
-    return h_flex().absolute().left(0).w((this.width - MIDDLE) / (beside ? 2 : 1) - gutter).top(at.row * H).h(H).items_center().text_size(size).line_height(`${H}px`).whitespace_nowrap()
+    return h_flex().absolute().left(0).w((this.codeWidth() - MIDDLE) / (beside ? 2 : 1) - gutter).top(at.row * H).h(H).items_center().text_size(size).line_height(`${H}px`).whitespace_nowrap()
       .child(div().flex_none().opacity(0).font_family(settings().font_family ?? "JetBrains Mono").child(at.text)).child(div().flex_1().min_w(0).pl(size * 2).pr(8).child(this.blameLabel(`sc-blame-${side}`, t, { short: at.short, anchor: low ? "bottom_left" : "top_left" })));
   }
 
@@ -573,7 +599,61 @@ export class Diff {
   keepUp(cx) {
     if (!this.layout || !this.drawn) return;
     const { from, to } = this.near(this.row());
+    if (this.scroll.offset().y !== this.shownTop || this.scroll.viewport_size().height !== this.shownView) return cx.notify();
     if (from < this.drawn.from && this.drawn.from > 0 || to > this.drawn.to && this.drawn.to < this.layout.rows) cx.notify();
+  }
+
+  soon(cx) {
+    if (this.following) return;
+    this.following = true;
+    cx.timer.after(0, (cx) => { this.following = false; this.keepUp(cx); });
+  }
+
+  scrollTo(y, cx) {
+    const H = this.row();
+    this.marker = y / H;
+    this.markerRows = this.scroll.viewport_size().height / H;
+    cx.notify();
+    cx.timer.after(0, (cx) => { this.scroll.scroll_to_item(0); cx.notify(); this.soon(cx); });
+  }
+
+  mapSize(H) {
+    const zoom = Number(settings()?.zoom) || 1, rows = this.layout.rows;
+    return { rows, row: H, mini: Math.max(1, Math.round(MINI_ROW * zoom)) / zoom, content: (rows + TAIL) * H, view: this.scroll.viewport_size().height, top: this.scroll.offset().y };
+  }
+
+  minimap(t, H) {
+    const size = this.mapSize(H), map = miniView(size), { mini } = size, { blocks, rows } = this.layout, zoom = Number(settings()?.zoom) || 1;
+    const { added, removed } = changedRows(blocks), old = Boolean(this.mini?.old);
+    const bands = (ranges, color) => ranges.filter((r) => r.row < map.to && r.row + r.count > map.from).map((r) => div().absolute().left(0).right(0).top(r.row * mini - map.shift).h(r.count * mini).bg(color + MINI_BAND));
+    const press = (e, cx) => {
+      cx.stop_propagation();
+      if (!e.local_position) return;
+      const y = e.local_position.y / zoom, held = y >= map.top && y <= map.top + map.slider, top = held ? size.top : jumpTo(map, y, size);
+      this.drag = { y: e.position.y / zoom, top, layout: this.layout };
+      if (!held) this.scrollTo(top, cx);
+    };
+    const move = (e, cx) => {
+      if (!this.drag) return;
+      if (e.pressed_button !== "left" || this.drag.layout !== this.layout) { this.drag = null; cx.notify(); return; }
+      this.scrollTo(dragTo(miniView(this.mapSize(this.row())), this.drag.top, e.position.y / zoom - this.drag.y), cx);
+    };
+    return div().id("sc-minimap").w(MINI_WIDTH).flex_none().h_full().relative().overflow_hidden().border_l(1).border_color(t.border)
+      .children(old ? bands(removed, REMOVED) : [...bands(added, ADDED), ...bands(goneRows(blocks), REMOVED)])
+      .when(Boolean(this.mini), (e) => e.child(div().absolute().left(4).right(0).top(-map.shift).h(rows * mini).overflow_hidden()
+        .child(Editor.new(this.mini.state).w_full().h((rows * 2 + SPARE) * mini).text_size(MINI_FONT).line_height(`${mini}px`).font_family(settings().font_family ?? "JetBrains Mono"))))
+      .child(div().id("sc-minimap-hold").absolute().inset_0().cursor_default()
+        .on_mouse_down("left", press).on_window_mouse_move(move).on_window_mouse_up("left", (_e, cx) => { if (this.drag) { this.drag = null; cx.notify(); } })
+        .on_scroll_wheel((e, cx) => { cx.stop_propagation(); this.scrollTo(Math.min(map.most, Math.max(0, this.scroll.offset().y - e.delta.y / zoom)), cx); })
+        .when(map.most > 0, (e) => e.child(div().id("sc-minimap-slider").absolute().left(0).right(0).top(map.top).h(map.slider).bg(t.foreground + (this.drag ? "30" : "18")).hover((s) => s.bg(t.foreground + "26")))));
+  }
+
+  ruler(t, H) {
+    const { content, view } = this.mapSize(H), { added, removed } = changedRows(this.layout.blocks);
+    const marks = (ranges, color, left) => rulerMarks(ranges, H, content, view).map((m) => div().absolute().left(left).w(RULER / 2).top(m.top).h(m.height).bg(color + RULER_MARK));
+    return div().w(RULER).flex_none().h_full().relative().overflow_hidden().border_l(1).border_color(t.border)
+      .children([...marks(removed, REMOVED, 0), ...marks(added, ADDED, RULER / 2)])
+      .child(Scrollbar.vertical("sc-scroll").absolute().inset_0());
   }
 
   wordsOf(hunk, lines) {
@@ -705,10 +785,15 @@ export class Diff {
     const columns = h_flex().w_full().h(height).items_start();
     if (beside) columns.child(this.column("left", t, size, H, gutter, beside));
     columns.child(this.middle(t, H)).child(this.column("right", t, size, H, gutter, beside));
-    return root.child(div().flex_1().min_h(0).relative()
+    this.shownTop = this.scroll.offset().y;
+    this.shownView = this.scroll.viewport_size().height;
+    return root.child(h_flex().flex_1().min_h(0).items_stretch()
+      .on_window_mouse_move((e, cx) => { if (e.pressed_button === "left" && !this.drag) this.soon(cx); })
+      .child(div().flex_1().min_w(0).h_full().relative().on_scroll_wheel((_e, cx) => this.soon(cx))
       .child(div().id("sc-scroll").absolute().inset_0().overflow_scroll().track_scroll(this.scroll)
         .child(div().absolute().left(0).w(1).top(this.marker * H).h((this.markerRows ?? 1) * H))
-        .child(columns).child(div().h(H * 4)))
-      .child(Scrollbar.vertical("sc-scroll").absolute().inset_0()));
+        .child(columns).child(div().h(H * TAIL))))
+      .when(this.mapped(), (e) => e.child(this.minimap(t, H)))
+      .child(this.ruler(t, H)));
   }
 }
