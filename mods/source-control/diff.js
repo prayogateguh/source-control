@@ -5,12 +5,13 @@ import { Blame } from "./blame.js";
 import { askDiscard } from "./confirm.js";
 import { explain } from "./errors.js";
 import * as git from "./git.js";
-import { diffLines, eolOf, fromLf, layoutRows, lineOf, lineStart, replaceHunk, revertEdit, segmentsOf, splitLines, splitPoints, toLf } from "./lines.js";
+import { columnsOf, diffLines, eolOf, fromLf, layoutRows, lineOf, lineStart, mostColumns, replaceHunk, revertEdit, segmentsOf, splitLines, splitPoints, toLf, wordMarks } from "./lines.js";
 import { fileIcon, iconButton, language, statusColor, statusWord } from "./ui.js";
 
 const { MOD } = git;
 const MOST_LINES = 12000, NARROW = 560, MIDDLE = 50, SPARE = 8, FRESH = 10000, BLAME_SHORT = 20, BLAME_LEAST = 8;
-const ADDED = "#2ea043", REMOVED = "#f85149", LINE = "4d", NUMBER = "40";
+const ADDED = "#2ea043", REMOVED = "#f85149", LINE = "38", NUMBER = "40", WORD = "70";
+const MOST_MARKED = 400, MOST_KEPT = 2000, MOST_PAIRED = 400, AHEAD = 60, CHAR = 0.62, INSET = 5, CLEAR = "#00000000";
 const keyOf = (o) => JSON.stringify([o.root, o.on, o.path, o.group, ...(o.group === "commit" ? [o.hash, o.from] : [])]);
 const paletteOf = () => { const t = theme(); return [t.foreground, t.muted, t.dim, t.ansi1, t.ansi2, t.ansi3, t.ansi4, t.ansi5, t.ansi6].join(); };
 const BINARY = "This is a binary file, so there is no text to compare";
@@ -39,6 +40,9 @@ export class Diff {
     this.id = `diff-${Math.random()}`;
     this.space = props()?.space;
     this.scroll = ScrollHandle.new();
+    this.across = ScrollHandle.new();
+    this.edge = 0;
+    this.words = new Map();
     this.handle = cx.focus_handle();
     this.drafts = new Map();
     this.beside = true;
@@ -54,7 +58,7 @@ export class Diff {
     git.installed("file-editor").then((yes) => { this.editor = yes; });
     this.follow(cx);
     this.ask(cx);
-    cx.timer.every(150, (cx) => { this.recolor(cx); this.chase(cx); this.point(cx); this.take(cx); });
+    cx.timer.every(150, (cx) => { this.recolor(cx); this.chase(cx); this.keepUp(cx); this.point(cx); this.take(cx); });
     cx.timer.every(2000, (cx) => { if (window()?.active !== false) this.recheck(cx); });
     cx.spawn(async (cx) => {
       for (;;) {
@@ -181,6 +185,7 @@ export class Diff {
         } else this.build(lines, cx);
         const top = this.layout.blocks[0];
         this.at = undefined;
+        if (first) this.revealColumn(0, cx);
         if (first) this.reveal(top ? Math.min(top.leftRow, top.rightRow) : 0, cx, top ? 6 : 0);
         this.watch(doc, cx);
       } catch (e) {
@@ -285,6 +290,8 @@ export class Diff {
     const counts = this.segments.map((s) => this.countOf(s));
     this.hunks = hunks;
     this.layout = layoutRows(this.doc.left.length, counts, hunks);
+    this.columns = null;
+    if (this.words.size > MOST_KEPT) this.words = new Map();
     const next = new Map();
     for (const run of this.layout.runs) {
       const key = `${run.line}:${run.count}`;
@@ -344,7 +351,7 @@ export class Diff {
     const at = this.measure(size, gutter, beside);
     if (at?.side !== side || !at.fits) return null;
     const low = at.row * H - this.scroll.offset().y > this.scroll.viewport_size().height / 2;
-    return h_flex().absolute().left(gutter).right(0).top(at.row * H).h(H).items_center().text_size(size).line_height(`${H}px`).whitespace_nowrap()
+    return h_flex().absolute().left(0).w((this.width - MIDDLE) / (beside ? 2 : 1) - gutter).top(at.row * H).h(H).items_center().text_size(size).line_height(`${H}px`).whitespace_nowrap()
       .child(div().flex_none().opacity(0).font_family(settings().font_family ?? "JetBrains Mono").child(at.text)).child(div().flex_1().min_w(0).pl(size * 2).pr(8).child(this.blameLabel(`sc-blame-${side}`, t, { short: at.short, anchor: low ? "bottom_left" : "top_left" })));
   }
 
@@ -489,6 +496,12 @@ export class Diff {
     cx.timer.after(60, (cx) => { this.scroll.scroll_to_item(0); cx.notify(); });
   }
 
+  revealColumn(column, cx) {
+    this.edge = Math.max(0, column - 4);
+    cx.timer.after(0, (cx) => { this.across.scroll_to_item(0); cx.notify(); });
+    cx.timer.after(60, (cx) => { this.across.scroll_to_item(0); cx.notify(); });
+  }
+
   chase(cx) {
     const s = this.active;
     if (!s || !this.layout || window()?.active === false) return;
@@ -496,7 +509,10 @@ export class Diff {
     if (was?.start === start && was.end === end) return;
     s.range = { start, end };
     if (!was) return;
-    const row = this.layout.segments[this.segments.indexOf(s)] + lineOf(s.text, start !== was.start ? start : end), H = this.row();
+    const caret = start !== was.start ? start : end, row = this.layout.segments[this.segments.indexOf(s)] + lineOf(s.text, caret), H = this.row();
+    const column = columnsOf(s.text.slice(s.text.lastIndexOf("\n", caret - 1) + 1, caret), this.doc.indent?.tab_size), step = this.size() * CHAR;
+    const from = this.across.offset().x, room = this.across.viewport_size().width;
+    if (column * step < from || (column + 2) * step > from + room) { this.revealColumn(column, cx); cx.notify(); }
     const top = this.scroll.offset().y, height = this.scroll.viewport_size().height;
     if (row * H >= top && (row + 1) * H <= top + height) return;
     this.reveal(row, cx, 0);
@@ -533,17 +549,75 @@ export class Diff {
     return div().text_right().font_family(settings().font_family ?? "JetBrains Mono").text_size(size).line_height(`${H}px`).text_color(t.muted).child(Array.from({ length: count }, (_, i) => first + i).join("\n"));
   }
 
+  widest() {
+    const { left, indent } = this.doc, tab = indent?.tab_size;
+    if (this.oldest?.of !== left || this.oldest.tab !== tab) this.oldest = { of: left, tab, columns: mostColumns(left, tab) };
+    return this.columns ??= Math.max(this.oldest.columns, mostColumns(this.lines(), tab));
+  }
+
+  rowOf(line) {
+    let first = 0;
+    for (let i = 0; i < this.segments.length; i++) {
+      const count = this.countOf(this.segments[i]);
+      if (line < first + count) return this.layout.segments[i] + line - first;
+      first += count;
+    }
+    return 0;
+  }
+
+  near(H) {
+    const top = this.scroll.offset().y / H, rows = this.scroll.viewport_size().height / H;
+    return { from: Math.floor(top), to: Math.ceil(top + Math.max(rows, 1)) };
+  }
+
+  keepUp(cx) {
+    if (!this.layout || !this.drawn) return;
+    const { from, to } = this.near(this.row());
+    if (from < this.drawn.from && this.drawn.from > 0 || to > this.drawn.to && this.drawn.to < this.layout.rows) cx.notify();
+  }
+
+  wordsOf(hunk, lines) {
+    const before = this.doc.left.slice(hunk.a, hunk.a + hunk.an), after = lines.slice(hunk.b, hunk.b + hunk.bn), key = JSON.stringify([before, after]);
+    if (!this.words.has(key)) this.words.set(key, wordMarks(before, after));
+    return this.words.get(key);
+  }
+
+  marked(side, size, H) {
+    const right = side === "right", fresh = this.lines(), lines = right ? fresh : this.doc.left, out = [], { from, to } = this.drawn;
+    for (const { hunk, leftRow, rightRow } of this.layout.blocks) {
+      if (!hunk.an || !hunk.bn || hunk.an + hunk.bn > MOST_PAIRED || Math.min(leftRow, rightRow) > to || Math.max(leftRow + hunk.an, rightRow + hunk.bn) < from) continue;
+      const byLine = new Map();
+      for (const mark of this.wordsOf(hunk, fresh)[side]) byLine.set(mark.line, [...(byLine.get(mark.line) ?? []), mark]);
+      for (const [line, marks] of byLine) {
+        if (out.length >= MOST_MARKED) return out;
+        const row = right ? this.rowOf(hunk.b + line) : leftRow + line;
+        if (row < from || row > to) continue;
+        const text = lines[(right ? hunk.b : hunk.a) + line] ?? "", parts = [];
+        let at = 0;
+        for (const { start, end } of marks) {
+          if (start > at) parts.push(div().flex_none().child(text.slice(at, start)));
+          parts.push(div().flex_none().h(H).rounded(2).bg((right ? ADDED : REMOVED) + WORD).child(text.slice(start, end)));
+          at = end;
+        }
+        out.push(h_flex().absolute().left(INSET).top(row * H).h(H).items_center().whitespace_nowrap()
+          .font_family(settings().font_family ?? "JetBrains Mono").text_size(size).line_height(`${H}px`).text_color(CLEAR).children(parts));
+      }
+    }
+    return out;
+  }
+
   column(side, t, size, H, gutter, beside) {
-    const { layout, doc } = this, right = side === "right", color = right ? ADDED : REMOVED, out = [];
+    const { layout, doc } = this, right = side === "right", color = right ? ADDED : REMOVED, out = [], code = this.marked(side, size, H);
     const band = (row, count, bg, key) => out.push(div().id(`sc-${side}-${key}`).absolute().left(0).right(0).top(row * H).h(count * H).when(Boolean(bg), (e) => e.bg(bg + LINE).child(div().absolute().left(0).top(0).w(gutter - 8).h_full().bg(bg + NUMBER))).when(!bg, (e) => e.child(hatch(t.dim + "66"))));
     layout.blocks.forEach((block, i) => {
       const count = right ? block.hunk.bn : block.hunk.an, row = right ? block.rightRow : block.leftRow, gap = right ? block.rightGap : block.leftGap;
       if (count) band(row, count, color, `band-${i}`);
       if (gap) band(row + count, gap, null, `gap-${i}`);
     });
-    const place = (key, row, rows, first, count, state) => out.push(h_flex().id(`sc-${side}-${key}`).absolute().left(0).right(0).top(row * H).h(Math.max(1, rows) * H).items_start()
-      .child(div().w(gutter).flex_none().pr(10).child(this.numbers(first, count, t, size, H)))
-      .child(div().flex_1().min_w(0).h_full().overflow_hidden().child(Editor.new(state).w_full().h((count * 2 + SPARE) * H).text_size(size).line_height(`${H}px`).font_family(settings().font_family ?? "JetBrains Mono"))));
+    const place = (key, row, rows, first, count, state) => {
+      out.push(div().absolute().left(0).w(gutter).pr(10).top(row * H).h(Math.max(1, rows) * H).child(this.numbers(first, count, t, size, H)));
+      code.push(div().id(`sc-${side}-${key}`).absolute().left(0).right(0).top(row * H).h(Math.max(1, rows) * H).overflow_hidden().child(Editor.new(state).w_full().h((count * 2 + SPARE) * H).text_size(size).line_height(`${H}px`).font_family(settings().font_family ?? "JetBrains Mono")));
+    };
     if (right) {
       let first = 1;
       this.segments.forEach((s, i) => {
@@ -555,7 +629,11 @@ export class Diff {
     if (right && doc.disk === null && doc.group !== "staged") out.push(div().absolute().top(8).left(gutter).text_color(t.dim).child("This file was deleted"));
     if (!right && !doc.left.length) out.push(div().absolute().top(8).left(gutter).text_color(t.dim).child("This file is new"));
     const blame = this.inline(side, t, size, H, gutter, beside);
-    if (blame) out.push(blame);
+    if (blame) code.push(blame);
+    const step = size * CHAR;
+    out.push(div().id(`sc-across-${side}`).absolute().left(gutter).right(0).top(0).bottom(0).overflow_scroll().track_scroll(this.across)
+      .child(div().absolute().top(0).left(this.edge * step).w(step * 8).h(1))
+      .child(div().relative().h_full().w(Math.ceil((this.widest() + 6) * step)).min_w("100%").children(code)));
     return div().flex_1().min_w(0).h_full().relative().overflow_hidden().children(out);
   }
 
@@ -622,11 +700,13 @@ export class Diff {
     if (doc.blocked) return root.child(say(doc.blocked));
     if (!doc.ready || !this.layout) return root.child(say("Loading…"));
     const height = this.layout.rows * H;
+    const { from, to } = this.near(H);
+    this.drawn = { from: from - AHEAD, to: to + AHEAD };
     const columns = h_flex().w_full().h(height).items_start();
     if (beside) columns.child(this.column("left", t, size, H, gutter, beside));
     columns.child(this.middle(t, H)).child(this.column("right", t, size, H, gutter, beside));
     return root.child(div().flex_1().min_h(0).relative()
-      .child(div().id("sc-scroll").absolute().inset_0().overflow_y_scroll().track_scroll(this.scroll)
+      .child(div().id("sc-scroll").absolute().inset_0().overflow_scroll().track_scroll(this.scroll)
         .child(div().absolute().left(0).w(1).top(this.marker * H).h((this.markerRows ?? 1) * H))
         .child(columns).child(div().h(H * 4)))
       .child(Scrollbar.vertical("sc-scroll").absolute().inset_0()));
