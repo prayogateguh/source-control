@@ -1,4 +1,4 @@
-const MOST_EDITS = 1000;
+const MOST_EDITS = 1000, MOST_WORD_EDITS = 300, MOST_WORD_CHARS = 20000, LEAST_KEPT = 0.3;
 
 export const splitLines = (text) => (text === null ? [] : text.split("\n"));
 
@@ -11,8 +11,8 @@ export function eolOf(text) {
 export const toLf = (text, eol) => (eol === "crlf" ? text.replaceAll("\r\n", "\n") : text);
 export const fromLf = (text, eol) => (eol === "crlf" ? text.replaceAll("\n", "\r\n") : text);
 
-function script(a, b) {
-  const n = a.length, m = b.length, cap = Math.min(n + m, MOST_EDITS), mid = cap + 1;
+function script(a, b, most = MOST_EDITS) {
+  const n = a.length, m = b.length, cap = Math.min(n + m, most), mid = cap + 1;
   const far = new Int32Array(2 * cap + 3), trace = [];
   let steps = -1;
   outer: for (let d = 0; d <= cap; d++) {
@@ -61,6 +61,46 @@ export function diffLines(a, b) {
     hunks.push(hunk);
   }
   return hunks;
+}
+
+const wordsOf = (lines) => lines.join("\n").match(/\n|[^\S\n]+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) ?? [];
+
+function wordRanges(words, changed) {
+  const out = [];
+  let line = 0, column = 0, last = null, between = "";
+  words.forEach((word, i) => {
+    if (word === "\n") { line++; column = 0; last = null; return; }
+    const end = column + word.length;
+    if (!changed[i]) between += word;
+    else if (last && !between.trim()) { last.end = end; between = ""; }
+    else { out.push(last = { line, start: column, end }); between = ""; }
+    column = end;
+  });
+  return out;
+}
+
+export function wordMarks(before, after) {
+  const none = { left: [], right: [] }, size = (list) => list.reduce((n, s) => n + s.length + 1, 0);
+  if (!before.length || !after.length || size(before) + size(after) > MOST_WORD_CHARS) return none;
+  const a = wordsOf(before), b = wordsOf(after), s = script(a, b, MOST_WORD_EDITS);
+  if (!s) return none;
+  const solid = (words) => words.reduce((n, w) => n + w.trim().length, 0), kept = solid(a.filter((_w, i) => !s.gone[i]));
+  if (kept < LEAST_KEPT * Math.min(solid(a), solid(b))) return none;
+  return { left: wordRanges(a, s.gone), right: wordRanges(b, s.fresh) };
+}
+
+export function columnsOf(text, tab = 4) {
+  let n = text.length;
+  if (text.includes("\t")) n += (text.split("\t").length - 1) * (tab - 1);
+  return n + (text.match(/[\u1100-\uffff]/g)?.length ?? 0);
+}
+
+export function mostColumns(lines, tab = 4) {
+  let most = 0;
+  for (const line of lines) if (line.length > most) most = line.length;
+  if (!/[\t\u1100-\uffff]/.test(lines.join("\n"))) return most;
+  for (const line of lines) if (line.length * Math.max(2, tab) > most) most = Math.max(most, columnsOf(line, tab));
+  return most;
 }
 
 export function splitPoints(hunks, count) {

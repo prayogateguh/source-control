@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { diffLines, segmentsOf, layoutRows, revertEdit, splitLines, eolOf, toLf, fromLf, lineOf } from "../lines.js";
+import { columnsOf, diffLines, segmentsOf, layoutRows, revertEdit, splitLines, eolOf, toLf, fromLf, lineOf, wordMarks } from "../lines.js";
 import { filesIn, parseStatus, parseTrashed, treeRows } from "../status.js";
 
 let seed = 7;
@@ -86,4 +86,31 @@ test("files moved to the trash are matched to where they went", () => {
   const places = ["a b", "gone", 'q" to "x'].map((path) => ({ path, full: `/r/${path}` }));
   const text = '# Moved "/r/a b" to "/t/a b 2"\n# Moved "/r/q" to "x" to "/t/q" to "x"\ntrash: # Error';
   assert.deepEqual(parseTrashed(text, places), [{ path: "a b", from: "/t/a b 2" }, { path: 'q" to "x', from: '/t/q" to "x' }]);
+});
+
+test("only the changed words of a changed line are marked", () => {
+  const at = (lines, marks) => marks.map((m) => lines[m.line].slice(m.start, m.end));
+  const a = ["for (A s : C.getRecords(params)) {"], b = ["for (A s : C.queryRecords(params)) {"], out = wordMarks(a, b);
+  assert.deepEqual(at(a, out.left), ["getRecords"]);
+  assert.deepEqual(at(b, out.right), ["queryRecords"]);
+  const more = ["x = 1;", "added line;"];
+  assert.deepEqual(at(more, wordMarks(["x = 1;"], more).right), ["added line;"]);
+  assert.deepEqual(wordMarks(["foo bar"], ["zip zap"]), { left: [], right: [] });
+  assert.deepEqual(wordMarks([], ["new"]), { left: [], right: [] });
+});
+
+test("taking the marked words out of both sides leaves the same text", () => {
+  const word = () => ["foo", "bar", " ", "(", ")", "é1"][rand(6)], line = () => Array.from({ length: rand(8) }, word).join("");
+  const strip = (lines, marks) => lines.map((text, i) => marks.filter((m) => m.line === i).reduceRight((s, m) => s.slice(0, m.start) + s.slice(m.end), text)).join("").replace(/\s/g, "");
+  for (let i = 0; i < 3000; i++) {
+    const a = Array.from({ length: 1 + rand(4) }, line), b = Array.from({ length: 1 + rand(4) }, line), out = wordMarks(a, b);
+    if (!out.left.length && !out.right.length) continue;
+    assert.equal(strip(a, out.left), strip(b, out.right));
+  }
+});
+
+test("a line's width counts tabs and wide characters", () => {
+  assert.equal(columnsOf("ab"), 2);
+  assert.equal(columnsOf("\ta", 2), 3);
+  assert.equal(columnsOf("漢a"), 3);
 });
