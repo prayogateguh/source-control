@@ -38,6 +38,39 @@ function script(a, b, most = MOST_EDITS) {
   return { gone, fresh };
 }
 
+function anchorsOf(a, b) {
+  const seen = new Map();
+  a.forEach((line, i) => { const e = seen.get(line); if (e) e.a = -1; else seen.set(line, { a: i, b: -2 }); });
+  b.forEach((line, i) => { const e = seen.get(line); if (e) e.b = e.b === -2 ? i : -1; });
+  const pairs = [], tails = [];
+  for (const e of seen.values()) if (e.a >= 0 && e.b >= 0) pairs.push(e);
+  for (const pair of pairs) {
+    let low = 0, high = tails.length;
+    while (low < high) { const mid = (low + high) >> 1; if (tails[mid].b < pair.b) low = mid + 1; else high = mid; }
+    pair.before = low ? tails[low - 1] : null;
+    tails[low] = pair;
+  }
+  const out = [];
+  for (let pair = tails.at(-1); pair; pair = pair.before) out.push(pair);
+  return out.reverse();
+}
+
+function mark(a, b, gone, fresh, fromA = 0, fromB = 0) {
+  let lo = 0, ea = a.length, eb = b.length;
+  while (lo < ea && lo < eb && a[lo] === b[lo]) lo++;
+  while (ea > lo && eb > lo && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
+  a = a.slice(lo, ea); b = b.slice(lo, eb); fromA += lo; fromB += lo;
+  const s = a.length && b.length ? script(a, b) : null;
+  if (s) { gone.set(s.gone, fromA); fresh.set(s.fresh, fromB); return; }
+  const anchors = a.length && b.length ? anchorsOf(a, b) : [];
+  if (!anchors.length) { gone.fill(1, fromA, fromA + a.length); fresh.fill(1, fromB, fromB + b.length); return; }
+  let x = 0, y = 0;
+  for (const at of [...anchors, { a: a.length, b: b.length }]) {
+    if (at.a > x || at.b > y) mark(a.slice(x, at.a), b.slice(y, at.b), gone, fresh, fromA + x, fromB + y);
+    x = at.a + 1; y = at.b + 1;
+  }
+}
+
 export function diffLines(a, b) {
   let lo = 0, ea = a.length, eb = b.length;
   while (lo < ea && lo < eb && a[lo] === b[lo]) lo++;
@@ -46,10 +79,8 @@ export function diffLines(a, b) {
   if (!an && !bn) return [];
   const whole = [{ a: lo, an, b: lo, bn }];
   if (!an || !bn) return whole;
-  const ids = new Map();
-  const id = (line) => { if (!ids.has(line)) ids.set(line, ids.size); return ids.get(line); };
-  const s = script(a.slice(lo, ea).map(id), b.slice(lo, eb).map(id));
-  if (!s) return whole;
+  const s = { gone: new Uint8Array(an), fresh: new Uint8Array(bn) };
+  mark(a.slice(lo, ea), b.slice(lo, eb), s.gone, s.fresh);
   const hunks = [];
   let x = 0, y = 0;
   while (x < an || y < bn) {

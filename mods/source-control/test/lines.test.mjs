@@ -114,3 +114,27 @@ test("a line's width counts tabs and wide characters", () => {
   assert.equal(columnsOf("\ta", 2), 3);
   assert.equal(columnsOf("漢a"), 3);
 });
+
+const rebuilt = (a, b, hunks) => {
+  const out = [];
+  let at = 0;
+  for (const h of hunks) { out.push(...a.slice(at, h.a), ...b.slice(h.b, h.b + h.bn)); at = h.a + h.an; }
+  return [...out, ...a.slice(at)];
+};
+
+test("thousands of edits in a long file stay separate changes", () => {
+  const a = Array.from({ length: 24000 }, (_, i) => (i % 3 ? `  <tag>${i}</tag>` : "<row>")), b = [];
+  a.forEach((line, i) => {
+    if (i % 12 === 5) b.push(`  <new>${i}</new>`);
+    if (i % 60 !== 7) b.push(line);
+  });
+  const hunks = diffLines(a, b);
+  assert.deepEqual(rebuilt(a, b, hunks), b);
+  assert.ok(hunks.length >= 2000);
+  assert.ok(hunks.every((h) => h.an <= 1 && h.bn <= 1));
+});
+
+test("a long file with nothing in common is one change", () => {
+  const a = Array.from({ length: 3000 }, (_, i) => `a${i}`), b = Array.from({ length: 2000 }, (_, i) => `b${i}`);
+  assert.deepEqual(diffLines(a, b), [{ a: 0, an: 3000, b: 0, bn: 2000 }]);
+});
