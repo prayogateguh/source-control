@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { columnsOf, diffLines, segmentsOf, layoutRows, revertEdit, splitLines, eolOf, toLf, fromLf, lineOf, wordMarks } from "../lines.js";
+import { columnsOf, diffLines, segmentsOf, layoutRows, partsOf, revertEdit, splitLines, eolOf, toLf, fromLf, lineOf, wordMarks } from "../lines.js";
 import { filesIn, parseStatus, parseTrashed, treeRows } from "../status.js";
 
 let seed = 7;
@@ -137,4 +137,11 @@ test("thousands of edits in a long file stay separate changes", () => {
 test("a long file with nothing in common is one change", () => {
   const a = Array.from({ length: 3000 }, (_, i) => `a${i}`), b = Array.from({ length: 2000 }, (_, i) => `b${i}`);
   assert.deepEqual(diffLines(a, b), [{ a: 0, an: 3000, b: 0, bn: 2000 }]);
+});
+
+test("a long text is passed on in parts that don't break a character", () => {
+  const text = "ab\u{1F600}c".repeat(50), parts = partsOf(text, 7);
+  assert.equal(parts.join(""), text);
+  assert.ok(parts.every((p) => p.length <= 7 && p.isWellFormed()));
+  assert.deepEqual(partsOf("", 7), []);
 });

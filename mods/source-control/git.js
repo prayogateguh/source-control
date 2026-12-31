@@ -1,11 +1,12 @@
 import { appHome, exec, notify, panes, readTextFile, run, setShared, shared, spaces, window } from "herdr";
+import { partsOf } from "./lines.js";
 import { BRANCHES_FORMAT, BRANCH_FORMAT, LOG_FORMAT, parseBranch, parseBranches, parseLog, parseNames } from "./log.js";
 import { latest, revisions } from "./revisions.js";
 import { parseTrashed } from "./status.js";
 
 export const MOD = "source-control";
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false"];
-const SLOW = 600000;
+const SLOW = 600000, MOST_BYTES = 8 * 1024 * 1024, TOO_LARGE = "it is larger than 8 MB";
 const memory = { undo: null };
 
 export const base = (path) => path.slice(path.lastIndexOf("/") + 1);
@@ -174,17 +175,43 @@ export async function indexEntry(root, on, path) {
   return match ? { mode: match[1], sha: match[2] } : null;
 }
 
+export async function readFile(root, on, path) {
+  const file = join(root, path);
+  try { return { text: await readTextFile(file, { on }), large: false }; }
+  catch (e) { if (!/exceeds 1 MiB/.test(message(e))) throw e; }
+  const r = await exec("sh", ["-c", `[ "$(wc -c < "$1")" -le "$2" ] || exit 9; cat < "$1"`, MOD, file, String(MOST_BYTES)], { on, timeout: 60000 });
+  if (r.code === 9) throw new Error(TOO_LARGE);
+  return { text: await must(r), large: true };
+}
+
+async function store(root, on, text) {
+  const parts = partsOf(text, 30000);
+  if (parts.length < 2) return (await script(root, on, `printf %s "$1" | git hash-object -w --stdin`, [text])).trim();
+  const file = (await script(root, on, "mktemp", [])).trim();
+  try {
+    for (let i = 0; i < parts.length; i += 6) await script(root, on, `to=$1; shift; printf %s "$@" >> "$to"`, [file, ...parts.slice(i, i + 6)]);
+    return (await script(root, on, `git hash-object -w --stdin < "$1"`, [file])).trim();
+  } finally { await script(root, on, `rm -f -- "$1"`, [file]).catch(() => {}); }
+}
+
 export async function writeIndex(root, on, path, entry, text) {
   const now = await indexEntry(root, on, path);
   if (!entry || now?.sha !== entry.sha) throw new Error("The staged version changed meanwhile: try again");
-  const sha = (await script(root, on, `printf %s "$1" | git hash-object -w --stdin`, [text])).trim();
+  const sha = await store(root, on, text);
   await write(root, on, ["update-index", "--cacheinfo", `${entry.mode},${sha},${path}`]);
+}
+
+async function whole(root, on, spec, text) {
+  if (text.length * 3 <= MOST_BYTES || Number(await must(read(root, on, ["cat-file", "-s", spec]))) <= MOST_BYTES) return text;
+  throw new Error(TOO_LARGE);
 }
 
 export async function show(root, on, spec) {
   const r = await read(root, on, ["show", "--no-textconv", spec]);
-  return r.code === 0 ? r.stdout : null;
+  return r.code === 0 ? whole(root, on, spec, r.stdout) : null;
 }
+
+export const version = async (root, on, spec) => whole(root, on, spec, await must(read(root, on, ["show", "--no-textconv", spec])));
 
 export const installed = (mod) => readTextFile(`${appHome()}/mods/${mod}/mod.json`).then((text) => text !== null, () => false);
 
