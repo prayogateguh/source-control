@@ -141,7 +141,7 @@ export function splitPoints(hunks, count) {
 export function segmentsOf(lines, hunks) {
   if (!lines.length) return [];
   const cuts = [0, ...splitPoints(hunks, lines.length), lines.length];
-  return cuts.slice(1).map((end, i) => lines.slice(cuts[i], end).join("\n"));
+  return cuts.slice(1).map((end, i) => lines.slice(cuts[i], end));
 }
 
 export function windowOf(total, from, to, size) {

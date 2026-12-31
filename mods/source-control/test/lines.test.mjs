@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { columnsOf, diffLines, segmentsOf, layoutRows, partsOf, revertEdit, splitLines, eolOf, toLf, fromLf, lineOf, spansOf, windowOf, wordMarks } from "../lines.js";
+import { columnsOf, diffLines, segmentsOf, layoutRows, partsOf, revertEdit, eolOf, toLf, fromLf, lineOf, spansOf, windowOf, wordMarks } from "../lines.js";
 import { filesIn, parseStatus, parseTrashed, treeRows } from "../status.js";
 
 let seed = 7;
@@ -24,9 +24,9 @@ test("a diff rebuilds the new text from the old one", () => {
 
 test("unchanged lines line up and every row has its place", () => {
   for (let i = 0; i < 3000; i++) {
-    const a = random(), b = random(), hunks = diffLines(a, b), texts = segmentsOf(b, hunks);
-    assert.equal(texts.join("\n"), b.join("\n"));
-    const counts = texts.map((s) => splitLines(s).length), out = layoutRows(a.length, counts, hunks);
+    const a = random(), b = random(), hunks = diffLines(a, b), parts = segmentsOf(b, hunks);
+    assert.deepEqual(parts.flat(), b);
+    const counts = parts.map((s) => s.length), out = layoutRows(a.length, counts, hunks);
     const leftRow = [], rightRow = [];
     for (const run of out.runs) for (let n = 0; n < run.count; n++) leftRow[run.line + n] = run.row + n;
     counts.forEach((n, s) => { for (let k = 0; k < n; k++) rightRow.push(out.segments[s] + k); });
@@ -139,11 +139,15 @@ test("a long file with nothing in common is one change", () => {
   assert.deepEqual(diffLines(a, b), [{ a: 0, an: 3000, b: 0, bn: 2000 }]);
 });
 
-test("a long text is passed on in parts that don't break a character", () => {
-  const text = "ab\u{1F600}c".repeat(50), parts = partsOf(text, 7);
-  assert.equal(parts.join(""), text);
-  assert.ok(parts.every((p) => p.length <= 7 && p.isWellFormed()));
-  assert.deepEqual(partsOf("", 7), []);
+test("cutting unchanged text into more pieces leaves every row in place", () => {
+  for (let i = 0; i < 2000; i++) {
+    const a = random(), b = random(), hunks = diffLines(a, b), counts = segmentsOf(b, hunks).map((s) => s.length), whole = layoutRows(a.length, counts, hunks);
+    const rowsOf = (sizes, out) => sizes.flatMap((n, s) => Array.from({ length: n }, (_, k) => out.segments[s] + k));
+    const more = counts.flatMap((n) => { const cut = rand(n); return cut ? [cut, n - cut] : [n]; }), out = layoutRows(a.length, more, hunks);
+    assert.deepEqual(rowsOf(more, out), rowsOf(counts, whole));
+    assert.deepEqual(out.runs, whole.runs);
+    assert.equal(out.rows, whole.rows);
+  }
 });
 
 test("the drawn window holds what is on screen and leaves no scraps", () => {
@@ -161,4 +165,11 @@ test("rows wanted twice are drawn once", () => {
   assert.deepEqual(spansOf([{ from: 0, to: 50 }, { from: 40, to: 90 }], 10, 100), [{ start: 10, end: 90 }]);
   assert.deepEqual(spansOf([{ from: 0, to: 50 }, { from: 400, to: 450 }], 10, 1000), [{ start: 10, end: 50 }, { start: 400, end: 450 }]);
   assert.deepEqual(spansOf([{ from: 0, to: 50 }], 60, 10), []);
+});
+
+test("a long text is passed on in parts that don't break a character", () => {
+  const text = "ab\u{1F600}c".repeat(50), parts = partsOf(text, 7);
+  assert.equal(parts.join(""), text);
+  assert.ok(parts.every((p) => p.length <= 7 && p.isWellFormed()));
+  assert.deepEqual(partsOf("", 7), []);
 });

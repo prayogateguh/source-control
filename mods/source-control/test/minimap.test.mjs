@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { changedRows, dragTo, goneRows, jumpTo, miniText, miniView, rulerMarks, tilesOf } from "../minimap.js";
-import { diffLines, layoutRows, segmentsOf, splitLines } from "../lines.js";
+import { diffLines, layoutRows, segmentsOf } from "../lines.js";
 
 const sized = (rows, top, view = 600) => ({ rows, row: 20, mini: 2, content: rows * 20 + 80, view, top });
 
 test("the text keeps its rows, with empty ones where lines were removed", () => {
   const left = ["a", "x", "y", "b", "c"], right = ["a", "b", "\tc"];
-  const hunks = diffLines(left, right), counts = segmentsOf(right, hunks).map((s) => splitLines(s).length), layout = layoutRows(left.length, counts, hunks);
+  const hunks = diffLines(left, right), counts = segmentsOf(right, hunks).map((s) => s.length), layout = layoutRows(left.length, counts, hunks);
   const lines = miniText(right, counts, layout.segments, layout.rows, 2).split("\n");
   assert.equal(lines.length, layout.rows);
   assert.deepEqual(lines.slice(0, 4), ["a", "", "", "b"]);
