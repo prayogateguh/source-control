@@ -10,7 +10,7 @@ import { changedRows, dragTo, goneRows, jumpTo, miniText, miniView, rulerMarks, 
 import { fileIcon, iconButton, language, statusColor, statusWord } from "./ui.js";
 
 const { MOD } = git;
-const MOST_LINES = 200000, SPAN = 800, REST = 200, MOST_OPEN = 24, LONG_TEXT = 400000, SOON = 400, UNKNOWN = 1600, SLICE = 5000, NARROW = 560, MIDDLE = 50, SPARE = 8, FRESH = 10000, BLAME_SHORT = 20, BLAME_LEAST = 8;
+const MOST_LINES = 200000, SPAN = 800, REST = 200, MOST_OPEN = 24, LONG_TEXT = 400000, BAR = 14, SOON = 400, UNKNOWN = 1600, SLICE = 5000, NARROW = 560, MIDDLE = 50, SPARE = 8, FRESH = 10000, BLAME_SHORT = 20, BLAME_LEAST = 8;
 const ADDED = "#2ea043", REMOVED = "#f85149", LINE = "38", NUMBER = "40", WORD = "70";
 const MOST_MARKED = 400, MOST_KEPT = 2000, MOST_PAIRED = 400, AHEAD = 60, CHAR = 0.62, INSET = 5, CLEAR = "#00000000";
 const MINI_ROW = 2, MINI_FONT = 1.8, MINI_WIDTH = 100, MINI_LEAST = 700, RULER = 14, TAIL = 4, TILE = 400, MOST_TILES = 40, MINI_BAND = "66", RULER_MARK = "cc";
@@ -956,6 +956,14 @@ export class Diff {
       .child(button("sc-force", "Save my version", (cx) => this.save(cx, doc.missed.text)));
   }
 
+  slides(t, size, gutter, beside) {
+    const side = (this.codeWidth() - MIDDLE) / (beside ? 2 : 1), width = side - gutter;
+    if (!(width > 0) || (this.widest() + 6) * size * CHAR <= width) return null;
+    const bar = (name) => div().ml(gutter).w(width).h_full().flex_none().relative().child(Scrollbar.horizontal(`sc-across-${name}`).mode("always").viewport_from_layout().absolute().inset_0());
+    return h_flex().h(BAR).w_full().flex_none().overflow_hidden().border_t(1).border_color(t.border)
+      .when(beside, (e) => e.child(bar("left"))).child(div().w(MIDDLE).flex_none()).child(bar("right"));
+  }
+
   render(cx) {
     this.take(cx);
     const t = theme(), doc = this.doc, size = this.size(), H = this.row();
@@ -973,6 +981,7 @@ export class Diff {
     const drawn = this.drawn = this.wanted(), touches = (from, to) => drawn.some((r) => from < r.to && to > r.from);
     this.inView = [];
     this.layout.blocks.forEach((block, i) => { if (touches(Math.min(block.leftRow, block.rightRow), Math.max(block.leftRow + block.hunk.an, block.rightRow + block.hunk.bn, block.leftRow + 1))) this.inView.push({ block, i }); });
+    const slides = this.slides(t, size, gutter, beside);
     const columns = h_flex().w_full().h(height).items_start();
     if (beside) columns.child(this.column("left", t, size, H, gutter, beside));
     columns.child(this.middle(t, H)).child(this.column("right", t, size, H, gutter, beside));
@@ -984,7 +993,8 @@ export class Diff {
       .child(div().flex_1().min_h(0).w_full().relative().on_scroll_wheel((_e, cx) => this.soon(cx))
       .child(div().id("sc-scroll").absolute().inset_0().overflow_scroll().track_scroll(this.scroll)
         .child(div().absolute().left(0).w(1).top(this.marker * H).h((this.markerRows ?? 1) * H))
-        .child(columns).child(div().h(H * TAIL)))))
+        .child(columns).child(div().h(H * TAIL))))
+      .when(Boolean(slides), (e) => e.child(slides)))
       .when(this.mapped(), (e) => e.child(this.minimap(t, H)))
       .child(this.ruler(t, H)));
   }
