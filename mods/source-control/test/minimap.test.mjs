@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { changedRows, dragTo, goneRows, jumpTo, miniText, miniView, rulerMarks } from "../minimap.js";
+import { changedRows, dragTo, goneRows, jumpTo, miniText, miniView, rulerMarks, tilesOf } from "../minimap.js";
 import { diffLines, layoutRows, segmentsOf, splitLines } from "../lines.js";
 
 const sized = (rows, top, view = 600) => ({ rows, row: 20, mini: 2, content: rows * 20 + 80, view, top });
@@ -56,4 +56,17 @@ test("marks stay visible, inside, and join when they touch", () => {
   assert.equal(marks.length, 3);
   assert.ok(marks.every((m) => m.height >= 3 && m.top >= 0 && m.top + m.height <= 600));
   assert.deepEqual(rulerMarks([{ row: 2, count: 3 }], 20, 200, 600), [{ top: 40, height: 60 }]);
+});
+
+test("a part of the minimap's text is the same rows as in the whole", () => {
+  const lines = Array.from({ length: 900 }, (_, i) => `line ${i}`), counts = [300, 250, 350], starts = [0, 310, 575], whole = miniText(lines, counts, starts, 930).split("\n");
+  for (const [from, to] of [[0, 930], [0, 200], [250, 600], [305, 309], [800, 930]]) assert.deepEqual(miniText(lines, counts, starts, 930, 4, from, to).split("\n"), whole.slice(from, to));
+});
+
+test("the minimap's tiles cover what it shows", () => {
+  assert.deepEqual(tilesOf({ from: 0, to: 437 }, 24000, 400), [0, 1]);
+  assert.deepEqual(tilesOf({ from: 1210, to: 1600 }, 24000, 400), [3]);
+  assert.deepEqual(tilesOf({ from: 1210, to: 1600 }, 24000, 400, 1), [2, 3, 4]);
+  assert.deepEqual(tilesOf({ from: 23600, to: 24000 }, 24000, 400, 1), [58, 59]);
+  assert.deepEqual(tilesOf({ from: 0, to: 3 }, 3, 400, 1), [0]);
 });

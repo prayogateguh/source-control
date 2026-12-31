@@ -144,6 +144,26 @@ export function segmentsOf(lines, hunks) {
   return cuts.slice(1).map((end, i) => lines.slice(cuts[i], end).join("\n"));
 }
 
+export function windowOf(total, from, to, size) {
+  if (total <= size) return { start: 0, end: total };
+  const room = Math.max(size, to - from), least = size / 4;
+  let start = Math.min(Math.max(0, Math.floor((from + to - room) / 2)), Math.max(0, total - room)), end = Math.min(total, start + room);
+  if (start < least) start = 0;
+  if (total - end < least) end = total;
+  return { start, end };
+}
+
+export function spansOf(ranges, row, count) {
+  const out = [];
+  for (const { from, to } of ranges) {
+    const start = Math.max(row, from), end = Math.min(row + count, to), last = out.at(-1);
+    if (end <= start) continue;
+    if (last && start <= last.end && end >= last.start) { last.start = Math.min(last.start, start); last.end = Math.max(last.end, end); }
+    else out.push({ start, end });
+  }
+  return out;
+}
+
 export function layoutRows(leftCount, counts, hunks) {
   const starts = [];
   let total = 0;

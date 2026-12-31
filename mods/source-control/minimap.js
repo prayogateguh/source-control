@@ -2,14 +2,20 @@ const LEAST_SLIDER = 16, LEAST_MARK = 3;
 
 const clamp = (n, low, high) => Math.min(Math.max(n, low), Math.max(low, high));
 
-export function miniText(lines, counts, starts, rows, tab = 4) {
-  const out = new Array(rows).fill("");
+export function miniText(lines, counts, starts, rows, tab = 4, from = 0, to = rows) {
+  const out = new Array(to - from).fill("");
   let first = 0;
   counts.forEach((count, i) => {
-    for (let n = 0; n < count; n++) out[starts[i] + n] = lines[first + n].replaceAll("\t", " ".repeat(tab));
+    for (let n = Math.max(0, from - starts[i]); n < count && starts[i] + n < to; n++) out[starts[i] + n - from] = lines[first + n].replaceAll("\t", " ".repeat(tab));
     first += count;
   });
   return out.join("\n");
+}
+
+export function tilesOf({ from, to }, rows, size, spare = 0) {
+  const first = Math.floor(from / size), last = Math.max(first + 1, Math.ceil(to / size)), most = Math.ceil(rows / size), out = [];
+  for (let i = Math.max(0, first - spare); i < Math.min(most, last + spare); i++) out.push(i);
+  return out;
 }
 
 export function miniView({ rows, row, mini, content, view, top }) {

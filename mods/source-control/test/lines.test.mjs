@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { columnsOf, diffLines, segmentsOf, layoutRows, partsOf, revertEdit, splitLines, eolOf, toLf, fromLf, lineOf, wordMarks } from "../lines.js";
+import { columnsOf, diffLines, segmentsOf, layoutRows, partsOf, revertEdit, splitLines, eolOf, toLf, fromLf, lineOf, spansOf, windowOf, wordMarks } from "../lines.js";
 import { filesIn, parseStatus, parseTrashed, treeRows } from "../status.js";
 
 let seed = 7;
@@ -144,4 +144,21 @@ test("a long text is passed on in parts that don't break a character", () => {
   assert.equal(parts.join(""), text);
   assert.ok(parts.every((p) => p.length <= 7 && p.isWellFormed()));
   assert.deepEqual(partsOf("", 7), []);
+});
+
+test("the drawn window holds what is on screen and leaves no scraps", () => {
+  assert.deepEqual(windowOf(500, 100, 200, 800), { start: 0, end: 500 });
+  for (let i = 0; i < 2000; i++) {
+    const total = 801 + rand(30000), from = rand(total), to = Math.min(total, from + 1 + rand(300)), { start, end } = windowOf(total, from, to, 800);
+    assert.ok(start <= from && end >= to);
+    assert.ok(end - start >= 800 && end - start <= 1200);
+    assert.ok(start === 0 || start >= 200);
+    assert.ok(end === total || total - end >= 200);
+  }
+});
+
+test("rows wanted twice are drawn once", () => {
+  assert.deepEqual(spansOf([{ from: 0, to: 50 }, { from: 40, to: 90 }], 10, 100), [{ start: 10, end: 90 }]);
+  assert.deepEqual(spansOf([{ from: 0, to: 50 }, { from: 400, to: 450 }], 10, 1000), [{ start: 10, end: 50 }, { start: 400, end: 450 }]);
+  assert.deepEqual(spansOf([{ from: 0, to: 50 }], 60, 10), []);
 });
