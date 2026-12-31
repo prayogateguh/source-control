@@ -8,6 +8,8 @@ A mod for the [Herdr](https://herdr.dev) app that turns the Changes panel into a
 
 - Edit the live file inside the diff and save with `cmd-s`.
 - Both sides scroll together, down and sideways, and the exact words that changed are highlighted inside each changed line.
+- When lines are wider than the view, a scrollbar under each side moves both sideways.
+- Long files open fast and scroll smoothly: only the part near the screen is drawn.
 - A minimap on the right shows the whole file in small, with added lines in green and removed ones in red. Click it to jump there, or drag the shaded part to scroll. The strip beside it marks every change in the file: removed on the left, added on the right.
 - Revert or stage a single change with the buttons between the two sides.
 - Open, discard, stage or unstage whole files from the list.
@@ -65,7 +67,8 @@ They work while the panel or the diff has the keyboard. Switching branch, both r
 - Only the last discard can be undone, and only until Herdr restarts.
 - The cursor and a selection can't cross a hatched gap on the right side.
 - Commits, staged versions, deleted files, links, files with mixed line endings and files on other machines are read-only.
-- Binary files and files over 12,000 lines aren't shown.
+- Binary files, files over 200,000 lines and files over 8 MB aren't shown. Files over 1 MB are read-only.
+- In a stretch of more than 800 lines, a selection covers only the part near the screen. After you edit such a part, the cursor stops at its ends: click past them to go on.
 - "Open in the editor" needs the `file-editor` mod from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools).
 
 Built and tried on Herdr 0.1.21 for macOS. New files can be discarded only on a Mac.
@@ -103,9 +106,9 @@ Then merge `keys.json` again for `alt-shift-f6`, which does the same from the ke
 ## Development
 
 ```
-node --test mods/source-control/test/
+node --test mods/source-control/test/*.mjs
 herdr-app check mods/source-control
-node --test mods/find-file/test/
+node --test mods/find-file/test/*.mjs
 herdr-app check mods/find-file
 ```
 

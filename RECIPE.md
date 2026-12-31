@@ -26,6 +26,7 @@ Click a changed file and it opens as a side-by-side diff you can type in. The Ch
 - Old version on the left, live file on the right, a 50 px strip between them. Code uses the app's font and size; a row is `ceil(size * 1.55)` px, so 21 px at size 13.
 - Removed lines sit on a red band (`#f85149`) and added lines on a green band (`#2ea043`), both at alpha `4d`, with the same color again at alpha `40` behind the line numbers. These are fixed, GitHub-like colors: a theme's own red and green are often too pale to see here. Where one side has fewer lines, a diagonal hatch fills the gap so both sides stay level.
 - At the right edge, a 100 px minimap: the right side's text in 2 px rows with its syntax colors, a green band on added lines and a red one where lines were only removed, and a shaded slider over the part on screen. A deleted file shows its old text. The minimap is hidden when the diff is narrower than 700 px. After it a 14 px strip marks every change over the whole height, red in the left half and green in the right, at least 3 px high, with the scrollbar on top.
+- When a line is wider than the view, a 14 px strip under the code holds a scrollbar for each side, always visible. Either one moves both sides.
 - In the strip between the sides, beside each change: an arrow to revert it and a plus to stage it.
 
 All colors come from `theme()`, so it follows the person's theme.
@@ -91,7 +92,7 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 | `git.js` | every git call, discard and undo |
 | `errors.js` | puts git's errors in plain words; no Herdr imports |
 | `ui.js` | icons, colors, languages, buttons |
-| `test/` | `node --test mods/source-control/test/` |
+| `test/` | `node --test mods/source-control/test/*.mjs` |
 
 **Programs it runs:** `git`, `sh` (to pass file contents to git, to undo a discard and to read when the last fetch was), `test` (is a file still there) and `/usr/bin/trash` (new files, macOS only). It reaches the network only through git, on refresh, fetch, pull and push. A commit, a push or a branch switch also runs the repository's own git hooks.
 
@@ -105,7 +106,9 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 
 How the diff is drawn: the native `Editor` is transparent, so the bands and hatches sit behind live text. Gaps can't be drawn inside an editor, so the right side is several editors stacked, split only where more lines were removed than added. All of them have their full height inside one shared scroll area, which keeps the sides in step. Sideways, each editor is as wide as the longest line of either side, inside a scroll area per side, and both areas track one `ScrollHandle`. The changed words are bands too: the line's text drawn again in a clear color behind the editor, with a background on the changed parts, so they fit any font.
 
-The minimap is one more read-only `Editor` at font size 1.8, its text laid out in the diff's rows with empty lines in the gaps. It gets new text at most every 150 ms while typing. A transparent layer on top takes the mouse.
+An editor shapes all its lines on every frame, on screen or not: about 9 ms per 1,000 lines. So each side only has editors near the screen. An unchanged stretch longer than 800 lines gets one editor of about 800 lines around the view, and a new one when the view comes within 60 rows of its end, or within 200 once scrolling has paused. A part with unsaved typing keeps its editor, and with it its undo history. Line numbers, bands and buttons are drawn for the same rows. Before a jump, the rows at the target are made ready too, so it never shows an empty view.
+
+The minimap is made of read-only `Editor`s of 400 rows at font size 1.8, the text laid out in the diff's rows with empty lines in the gaps. Only the ones in view are drawn. They get new text at most every 150 ms while typing. A transparent layer on top takes the mouse.
 
 ## Watch out
 
@@ -117,6 +120,11 @@ The minimap is one more read-only `Editor` at font size 1.8, its text laid out i
 - An editor keeps the syntax colors it was made with. Make the editors again when the theme changes, or text can vanish when light and dark mode switch.
 - Editors at full height and width don't scroll to the cursor, so move the shared scroll areas yourself, down and sideways.
 - `overflow_x_scroll` also takes a vertical wheel, and `overflow_y_scroll` a sideways one. Nested, one gesture moves both. Use `overflow_scroll` for both areas, with content that only overflows one way.
+- Making an editor highlights all its text, and JavaScript takes about 15 ms per 100 lines. Do it while the view rests, not during a scroll.
+- A `Scrollbar` for a sideways area inside a taller scroll area draws nothing until it has `viewport_from_layout()`.
+- `exec` cuts output at 8 MiB without an error, and `readTextFile` refuses files over 1 MiB. Check the size before showing long output.
+- Pass long text to `sh` in parts: one argument can hold 128 KB on Linux, and all of them together 1 MB on macOS.
+- Measure the longest line while loading, in slices. In `render` it takes too long for a file of a few MB.
 - Work out the changed words only for the rows near the ones on screen, or a large diff is interrupted.
 - "Changes" compares the index with the file, and "Staged changes" compares HEAD with the index. Comparing HEAD with the file shows wrong changes for half-staged files.
 - Push with an explicit branch and target, so a `push.default` setting can't send more than the dialog says.
@@ -129,8 +137,10 @@ Limits:
 
 - The cursor and a selection can't cross a hatched gap on the right side.
 - Commits, staged versions, deleted files, links, files with mixed line endings and files on other machines are read-only.
-- Binary files and files over 12,000 lines aren't shown. The list stops at 2,000 changes.
-- A very large rewrite shows as one big change.
+- Binary files, files over 200,000 lines and files over 8 MB aren't shown. Files over 1 MB are read-only.
+- In a stretch of more than 800 lines, a selection covers only the part near the screen, and the cursor can't leave a part that was edited.
+- The list stops at 2,000 changes.
+- Past 1,000 edits, a diff is lined up on the lines that occur once on both sides. A rewrite without any shows as one big change.
 - Only the last discard can be undone, and only until Herdr restarts.
 - New files can be discarded only on a Mac.
 - The old version hides itself when the diff is narrower than 560 px.
@@ -141,6 +151,8 @@ Built and tried on Herdr 0.1.21 for macOS.
 
 - `herdr-app check` passes, and so do the tests in `test/`.
 - Clicking a changed file opens the diff, with unchanged lines level on both sides.
+- A changed file of 24,000 lines opens within a second, and stays level on both sides after a jump to its end.
+- With a long line, the scrollbar under the code shows and moves both sides.
 - Typing on the right changes nothing on disk until `cmd-s`.
 - Reverting one change leaves the others alone.
 - Staging one of two changes puts only that one in `git diff --cached`.
