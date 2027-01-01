@@ -94,7 +94,7 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 | `ui.js` | icons, colors, languages, buttons |
 | `test/` | `node --test mods/source-control/test/*.mjs` |
 
-**Programs it runs:** `git`, `sh` (to pass file contents to git, to undo a discard and to read when the last fetch was), `test` (is a file still there) and `/usr/bin/trash` (new files, macOS only). It reaches the network only through git, on refresh, fetch, pull and push. A commit, a push or a branch switch also runs the repository's own git hooks.
+**Programs it runs:** `git`, `sh` (to pass file contents to git, to discard, to undo a discard and to read when the last fetch was), `test` (is a file still there) and `/usr/bin/trash` (new files, macOS only). It reaches the network only through git, on refresh, fetch, pull and push. A commit, a push or a branch switch also runs the repository's own git hooks.
 
 **Files it touches:** it reads and writes files in the repository of the focused pane, and its git index.
 
@@ -113,6 +113,7 @@ The minimap is made of read-only `Editor`s of 400 rows at font size 1.8, the tex
 ## Watch out
 
 - Herdr stops a render that takes too long ("interrupted"), and a thousand rows is enough. Draw only the rows near the ones on screen. `v_virtual_list` does that too, but its rows can't have their own buttons. Every row must be exactly 26 px high, or the list jumps.
+- A render gets about 50 ms, and building the tree of 4,000 files takes longer. Build it outside the render, about 6 ms at a time with `cx.sleep(0)` in between. `herdr-app check` has no files to show, so it doesn't catch this.
 - `line_height` with a plain number is a multiplier. Pass `"21px"`.
 - Turn off the editor's own line numbers, folding and wrapping, and draw the numbers yourself, or the rows drift from the bands.
 - Rebuild the stacked editors only after focus leaves them. Doing it while typing loses the cursor and the undo history.
@@ -130,7 +131,8 @@ The minimap is made of read-only `Editor`s of 400 rows at font size 1.8, the tex
 - Push with an explicit branch and target, so a `push.default` setting can't send more than the dialog says.
 - Remote addresses can hold a password. Build web links from the host and path only.
 - Keep CRLF line endings when saving and when staging one change.
-- Before a discard, keep the old bytes (`git hash-object -w`). On undo, skip a file that changed since.
+- Before a discard, keep the old bytes (`git hash-object -w`). On undo, skip a file that changed since. Hash a whole batch in one `git hash-object --stdin-paths`: one process per file takes 17 seconds for 2,000 files.
+- Keep the list of files to discard in the module's memory and pass only its id through `setShared`. Shared state goes to every mod and is saved to disk.
 - Herdr writes `gpui-kit.d.ts` and `jsconfig.json` into the mod folder, so ignore both in git.
 
 Limits:
@@ -139,7 +141,7 @@ Limits:
 - Commits, staged versions, deleted files, links, files with mixed line endings and files on other machines are read-only.
 - Binary files, files over 200,000 lines and files over 8 MB aren't shown. Files over 1 MB are read-only.
 - In a stretch of more than 800 lines, a selection covers only the part near the screen, and the cursor can't leave a part that was edited.
-- The list stops at 2,000 changes.
+- The list stops at 10,000 changes, and says how many there are.
 - Past 1,000 edits, a diff is lined up on the lines that occur once on both sides. A rewrite without any shows as one big change.
 - Only the last discard can be undone, and only until Herdr restarts.
 - New files can be discarded only on a Mac.
