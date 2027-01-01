@@ -16,6 +16,27 @@ export function parseStatus(text, most = 2000) {
   return { ...groups, limited: entries.length > most };
 }
 
+export function batchesOf(items, sizeOf = (item) => item.length, room = 60000, most = 1000) {
+  const out = [];
+  let some = [], used = 0;
+  for (const item of items) {
+    const size = sizeOf(item) + 1;
+    if (some.length && (some.length >= most || used + size > room)) { out.push(some); some = []; used = 0; }
+    some.push(item);
+    used += size;
+  }
+  if (some.length) out.push(some);
+  return out;
+}
+
+export function parseKept(text, count) {
+  const all = text.trim().split("\n"), marks = all.slice(0, count), hashes = all.slice(count);
+  let next = 0;
+  const kept = marks.map((mark) => (mark[0] === "=" ? `${hashes[next++]}${mark.slice(1)}` : mark));
+  if (marks.length !== count || next !== hashes.length) throw new Error("Git didn't answer for every file");
+  return kept;
+}
+
 export const filesIn = (files, dir) => files.filter((f) => f.path.startsWith(`${dir}/`));
 
 export function parseTrashed(text, places) {

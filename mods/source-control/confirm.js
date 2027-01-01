@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, openOverlay, props, setShared, theme } from "herdr";
-import { MOD, base, canTrash } from "./git.js";
+import { MOD, base, canTrash, holdFiles } from "./git.js";
 
 export function askDiscard(owner, root, on, files, dir) {
   if (!files.length) return;
@@ -15,7 +15,7 @@ export function askDiscard(owner, root, on, files, dir) {
   ].filter(Boolean).join(" ") : fresh
     ? (canTrash(on) ? "This file is new, so git has no copy of it. It goes to the Trash." : "New files can only be discarded on this Mac.")
     : `${one ? "The file goes" : "The files go"} back to the last staged or committed version. You can undo this from the notification, until you discard something else or restart Herdr.`;
-  openOverlay({ mod: MOD, kind: "dialog", width: 460, height: 190, props: { confirm: { title, detail, button: fresh && !kept ? "Move to Trash" : "Discard", request: { owner, root, on, files } } } });
+  openOverlay({ mod: MOD, kind: "dialog", width: 460, height: 190, props: { confirm: { title, detail, button: fresh && !kept ? "Move to Trash" : "Discard", request: { owner, root, on, held: holdFiles(files) } } } });
 }
 
 export function askPush(request, detail) {

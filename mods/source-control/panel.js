@@ -245,7 +245,7 @@ export class Panel {
     const r = shared(`${MOD}.discard`);
     if (!r || r.owner !== this.id || r.at === this.taken) return;
     this.taken = r.at;
-    cx.spawn(async (cx) => { await cx.sleep(0); await this.act(cx, () => git.discard(r.root, r.on, r.files), "Couldn't discard it"); });
+    cx.spawn(async (cx) => { await cx.sleep(0); await this.act(cx, () => git.discard(r.root, r.on, git.heldFiles(r.held)), "Couldn't discard it"); });
   }
 
   branchButton(t) {

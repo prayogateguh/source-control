@@ -733,14 +733,14 @@ export class Diff {
     const doc = this.doc, change = shared(`${MOD}.changed`);
     if (doc && change && change.at !== this.seen) {
       this.seen = change.at;
-      if (change.root === doc.root && change.discarded?.includes(doc.path) && doc.dirty) this.reload(cx);
+      if (change.root === doc.root && git.wasDiscarded(change, doc.path) && doc.dirty) this.reload(cx);
       else if (change.root === doc.root) this.load(doc, cx);
     }
     const r = shared(`${MOD}.discard`);
     if (!r || r.owner !== this.id || r.at === this.taken) return;
     this.taken = r.at;
     cx.spawn(async () => {
-      try { await git.discard(r.root, r.on, r.files); }
+      try { await git.discard(r.root, r.on, git.heldFiles(r.held)); }
       catch (e) { notify({ title: "Couldn't discard it", body: explain(git.message(e)), level: "error" }); }
     });
   }

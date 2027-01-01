@@ -2,12 +2,12 @@ import { appHome, exec, notify, panes, readTextFile, run, setShared, shared, spa
 import { partsOf } from "./lines.js";
 import { BRANCHES_FORMAT, BRANCH_FORMAT, LOG_FORMAT, parseBranch, parseBranches, parseLog, parseNames } from "./log.js";
 import { latest, revisions } from "./revisions.js";
-import { parseTrashed } from "./status.js";
+import { batchesOf, parseKept, parseTrashed } from "./status.js";
 
 export const MOD = "source-control";
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false"];
 const SLOW = 600000, MOST_BYTES = 8 * 1024 * 1024, TOO_LARGE = "it is larger than 8 MB";
-const memory = { undo: null };
+const memory = { undo: null, asked: null, discarded: null };
 
 export const base = (path) => path.slice(path.lastIndexOf("/") + 1);
 export const folder = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
@@ -24,16 +24,30 @@ export async function must(result) {
 const write = (root, on, args) => must(exec("git", ["--literal-pathspecs", ...args], { cwd: root, on, timeout: SLOW }));
 const script = (root, on, text, args) => must(exec("sh", ["-c", text, MOD, ...args], { cwd: root, on, timeout: SLOW }));
 
-async function batches(paths, act) {
-  const out = [];
-  for (let i = 0; i < paths.length; i += 200) out.push(await act(paths.slice(i, i + 200)));
-  return out;
+async function batches(items, act, sizeOf) {
+  for (const some of batchesOf(items, sizeOf)) await act(some);
 }
 
 export const hasHead = async (root, on) => (await read(root, on, ["rev-parse", "--verify", "-q", "HEAD"])).code === 0;
 
 export function changed(root, on, discarded = []) {
-  setShared(`${MOD}.changed`, { root, on: on ?? null, discarded, at: Date.now() });
+  const at = Date.now();
+  memory.discarded = { at, paths: new Set(discarded) };
+  setShared(`${MOD}.changed`, { root, on: on ?? null, at });
+}
+
+export const wasDiscarded = (change, path) => memory.discarded?.at === change.at && memory.discarded.paths.has(path);
+
+export function holdFiles(files) {
+  memory.asked = { id: `${Date.now()}-${Math.random()}`, files };
+  return memory.asked.id;
+}
+
+export function heldFiles(id) {
+  const asked = memory.asked;
+  if (!asked || asked.id !== id) throw new Error("The list of files is gone: try again");
+  memory.asked = null;
+  return asked.files;
 }
 
 export async function stage(root, on, paths) {
@@ -50,16 +64,36 @@ export async function commit(root, on, text, all) {
   await write(root, on, ["commit", "-m", text]);
 }
 
-const KEEP = `for p do
+const KEEP = `nl='
+'; cr=$(printf '\\r')
+odd() { case "$1" in \\"*|*"$nl"*|*"$cr") return 0 ;; esac; return 1; }
+for p do
   if [ -L "$p" ]; then h=$(readlink "$p" | git hash-object -w --stdin) || exit 1; echo "@$h"
-  elif [ -f "$p" ]; then h=$(git hash-object -w --no-filters -- "$p") || exit 1; if [ -x "$p" ]; then echo "$h+x"; else echo "$h"; fi
+  elif [ -f "$p" ]; then
+    x=; if [ -x "$p" ]; then x=+x; fi
+    if odd "$p"; then h=$(git hash-object -w --no-filters -- "$p") || exit 1; echo "$h$x"; else echo "=$x"; fi
   elif [ -e "$p" ]; then echo "?"; else echo -; fi
-done`;
-const BACK = `case "$2" in
-  -) rm -f -- "$1" ;;
+done
+for p do if [ ! -L "$p" ] && [ -f "$p" ] && ! odd "$p"; then printf '%s\\n' "$p"; fi; done | git hash-object -w --no-filters --stdin-paths`;
+const BACK = `back() { case "$2" in
   @*) to=$(git cat-file blob "\${2#@}") && rm -f -- "$1" && ln -s "$to" "$1" ;;
-  *) if [ -L "$1" ]; then rm -f -- "$1"; fi; git cat-file blob "\${2%+x}" > "$1" && case "$2" in *+x) chmod +x "$1" ;; *) chmod a-x "$1" ;; esac ;;
-esac`;
+  *) if [ -L "$1" ]; then rm -f -- "$1"; fi; git cat-file blob "\${2%+x}" > "$1" && case "$2" in *+x) [ -x "$1" ] || chmod +x "$1" ;; *) [ ! -x "$1" ] || chmod a-x "$1" ;; esac ;;
+esac; }
+p=
+for a do if [ -z "$p" ]; then p=$a; else if back "$p" "$a"; then echo +; else echo -; fi; p=; fi; done`;
+const UNTRASH = `p=
+for a do if [ -z "$p" ]; then p=$a; else if [ ! -e "$a" ] && mv -- "$p" "$a"; then echo +; else echo -; fi; p=; fi; done`;
+
+const keep = async (root, on, paths) => parseKept(await script(root, on, KEEP, paths), paths.length);
+
+async function keepEach(root, on, paths) {
+  try { return await keep(root, on, paths); }
+  catch {
+    const out = [];
+    for (const path of paths) out.push((await keep(root, on, [path]).catch(() => [""]))[0]);
+    return out;
+  }
+}
 
 export const canTrash = (on) => !on && window()?.platform === "macos";
 
@@ -69,10 +103,12 @@ export async function discard(root, on, files) {
   const undo = { root, on, kept: [], trashed: [] };
   try {
     await batches(tracked, async (some) => {
-      const before = (await script(root, on, KEEP, some)).trim().split("\n");
-      await write(root, on, ["restore", "--worktree", "--", ...some]);
-      const after = (await script(root, on, KEEP, some)).trim().split("\n");
-      some.forEach((path, i) => undo.kept.push({ path, before: before[i], after: after[i] }));
+      const before = await keep(root, on, some);
+      try { await write(root, on, ["restore", "--worktree", "--", ...some]); }
+      finally {
+        const after = await keepEach(root, on, some);
+        some.forEach((path, i) => { if (after[i] !== before[i]) undo.kept.push({ path, before: before[i], after: after[i] }); });
+      }
     });
     await batches(fresh, async (some) => {
       const places = some.map((path) => ({ path, full: join(root, path) }));
@@ -103,16 +139,20 @@ export async function undoDiscard() {
   if (!undo) return;
   const { root, on } = undo, missed = [];
   let back = 0;
-  for (const { path, before, after } of undo.kept) {
-    const now = (await script(root, on, KEEP, [path]).catch(() => "")).trim();
-    if (now !== after || before === "?") { missed.push(path); continue; }
-    await script(root, on, BACK, [path, before]);
-    back++;
-  }
-  for (const { path, from } of undo.trashed) {
-    const r = await exec("sh", ["-c", '[ ! -e "$2" ] && mv -- "$1" "$2"', MOD, from, join(root, path)]);
-    if (r.code === 0) back++; else missed.push(path);
-  }
+  const count = (some, out) => {
+    const marks = out.trim().split("\n");
+    some.forEach(({ path }, i) => { if (marks[i] === "+") back++; else missed.push(path); });
+  };
+  await batches(undo.kept, async (some) => {
+    const now = await keepEach(root, on, some.map((f) => f.path)), same = [];
+    some.forEach((f, i) => { if (now[i] && now[i] === f.after && f.before !== "?") same.push(f); else missed.push(f.path); });
+    const gone = same.filter((f) => f.before === "-"), had = same.filter((f) => f.before !== "-");
+    if (gone.length) { await script(root, on, 'rm -f -- "$@"', gone.map((f) => f.path)); back += gone.length; }
+    if (had.length) count(had, await script(root, on, BACK, had.flatMap((f) => [f.path, f.before])));
+  }, (f) => f.path.length + 45);
+  await batches(undo.trashed, async (some) => {
+    count(some, await script(root, on, UNTRASH, some.flatMap((f) => [f.from, join(root, f.path)])));
+  }, (f) => f.from.length + root.length + f.path.length + 2);
   if (back) notify({ title: `Brought back ${back} ${back === 1 ? "file" : "files"}`, level: "success" });
   if (missed.length) notify({ title: `Couldn't bring back “${base(missed[0])}”${missed.length > 1 ? ` and ${missed.length - 1} more` : ""}`, body: "It changed after the discard, so it was left as it is", level: "error" });
   changed(root, on);
