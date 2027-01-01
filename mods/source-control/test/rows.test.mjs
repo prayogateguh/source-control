@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LEAST, ROW, covers, rowsInView, savedShare, shareOf } from "../rows.js";
+import { LEAST, ROW, covers, joined, rowsInView, savedShare, shareOf } from "../rows.js";
 
 test("dragging the line shares the height, and both sides keep some", () => {
   assert.equal(shareOf(300, 1000), 0.7);
@@ -45,4 +45,12 @@ test("rows are drawn again before the scroll reaches the edge of the drawn ones"
   assert.ok(!covers(drawn, 2000, 1025 * ROW, height));
   assert.ok(!covers(drawn, 2000, 975 * ROW, height));
   assert.ok(covers(rowsInView(2000, 1e9, height), 2000, 1e9, height));
+});
+
+test("joined parts draw the same rows as one long list", () => {
+  const names = ["a", "b", "c"], counts = [1, 40, 7], parts = names.map((name, k) => ({ count: counts[k], draw: (i) => `${name}${i}` }));
+  const all = names.flatMap((name, k) => Array.from({ length: counts[k] }, (_, i) => `${name}${i}`)), rows = joined(parts);
+  assert.equal(rows.length, 48);
+  for (const [start, end] of [[0, 48], [0, 1], [1, 5], [0, 3], [38, 45], [47, 60], [5, 5]]) assert.deepEqual(rows.slice(start, end).map((row) => row()), all.slice(start, end));
+  assert.equal(joined([]).length, 0);
 });

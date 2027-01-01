@@ -1,9 +1,20 @@
 const letter = (c) => (c === "?" ? "U" : c === "T" ? "M" : c);
 
-export function parseStatus(text, most = 2000) {
+const PART = 100;
+
+export function finish(steps) {
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+export function* parsing(text, most = 10000) {
   const groups = { conflicts: [], staged: [], changes: [] };
   const entries = text.split("\0").filter(Boolean);
-  for (const entry of entries.slice(0, most)) {
+  for (let i = 0; i < entries.length && i < most; i++) {
+    if (i % PART === PART - 1) yield;
+    const entry = entries[i];
     const x = entry[0], y = entry[1], path = entry.slice(3);
     if (!path || path.endsWith("/")) continue;
     if (x === "U" || y === "U" || (x === "A" && y === "A") || (x === "D" && y === "D")) {
@@ -13,8 +24,10 @@ export function parseStatus(text, most = 2000) {
     if (x !== " " && x !== "?") groups.staged.push({ path, group: "staged", status: letter(x) });
     if (y !== " ") groups.changes.push({ path, group: "changes", status: letter(y), untracked: x === "?" });
   }
-  return { ...groups, limited: entries.length > most };
+  return { ...groups, limited: entries.length > most ? { shown: most, total: entries.length } : null };
 }
+
+export const parseStatus = (text, most) => finish(parsing(text, most));
 
 export function batchesOf(items, sizeOf = (item) => item.length, room = 60000, most = 1000) {
   const out = [];
@@ -48,9 +61,11 @@ export function parseTrashed(text, places) {
   return found;
 }
 
-export function treeRows(files, folded, prefix = "") {
+export function* planting(files) {
   const root = { dirs: new Map(), files: [] };
+  let count = 0;
   for (const file of files) {
+    if (++count % PART === 0) yield;
     const parts = file.path.split("/"), name = parts.pop();
     let node = root;
     for (const part of parts) {
@@ -59,9 +74,20 @@ export function treeRows(files, folded, prefix = "") {
     }
     node.files.push({ name, file });
   }
-  const rows = [], byName = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
-  const walk = (node, path, depth) => {
-    for (const [first, child] of [...node.dirs].sort((a, b) => byName(a[0], b[0]))) {
+  return root;
+}
+
+function sorted(list, nameOf) {
+  for (let i = 1; i < list.length; i++) {
+    if (nameOf(list[i - 1]) > nameOf(list[i])) return list.sort((a, b) => (nameOf(a) < nameOf(b) ? -1 : nameOf(a) > nameOf(b) ? 1 : 0));
+  }
+  return list;
+}
+
+export function* listing(root, folded, prefix = "") {
+  const rows = [];
+  const walk = function* (node, path, depth) {
+    for (const [first, child] of sorted([...node.dirs], (dir) => dir[0])) {
       let name = first, inner = child;
       while (!inner.files.length && inner.dirs.size === 1) {
         const [next, only] = [...inner.dirs][0];
@@ -70,10 +96,16 @@ export function treeRows(files, folded, prefix = "") {
       }
       const full = path ? `${path}/${name}` : name, key = `${prefix}:${full}`, open = !folded.has(key);
       rows.push({ dir: true, name, path: full, key, depth, open });
-      if (open) walk(inner, full, depth + 1);
+      if (rows.length % PART === 0) yield;
+      if (open) yield* walk(inner, full, depth + 1);
     }
-    for (const { name, file } of node.files.sort((a, b) => byName(a.name, b.name))) rows.push({ name, file, depth, key: `${prefix}:${file.path}` });
+    for (const { name, file } of sorted(node.files, (one) => one.name)) {
+      rows.push({ name, file, depth, key: `${prefix}:${file.path}` });
+      if (rows.length % PART === 0) yield;
+    }
   };
-  walk(root, "", 0);
+  yield* walk(root, "", 0);
   return rows;
 }
+
+export const treeRows = (files, folded, prefix) => finish(listing(finish(planting(files)), folded, prefix));

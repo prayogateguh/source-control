@@ -7,14 +7,14 @@ import { askDiscard } from "./confirm.js";
 import { explain } from "./errors.js";
 import * as git from "./git.js";
 import { LongList } from "./longlist.js";
-import { ROW } from "./rows.js";
-import { filesIn, parseStatus, treeRows } from "./status.js";
+import { ROW, joined } from "./rows.js";
+import { filesIn, listing, parsing, planting } from "./status.js";
 import { fileIcon, glyph, iconButton, statusColor, statusWord } from "./ui.js";
 
 const { MOD } = git;
-const POLL = 10000;
+const POLL = 10000, SLICE = 6, GROUPS = ["conflicts", "staged", "changes"];
 const held = new Map();
-const NONE = { conflicts: [], staged: [], changes: [], limited: false };
+const NONE = { conflicts: [], staged: [], changes: [], limited: null };
 
 function location() {
   const space = spaces().find((s) => s.active), f = focused();
@@ -37,12 +37,11 @@ export class Panel {
   init(cx) {
     this.id = `panel-${Math.random()}`;
     this.seen = shared(`${MOD}.changed`)?.at;
-    this.files = NONE;
     this.folded = new Set();
+    this.clear();
     this.hot = null;
     this.message = "";
     this.list = new LongList("sc-list");
-    this.trees = new Map();
     this.commits = new Commits(this);
     this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Commit message" });
@@ -86,6 +85,36 @@ export class Panel {
     });
   }
 
+  clear() {
+    this.files = NONE;
+    this.trees = null;
+    this.rows = {};
+    this.text = null;
+    this.turn = null;
+  }
+
+  async settle(cx, steps) {
+    for (;;) {
+      const until = Date.now() + SLICE;
+      do {
+        const step = steps.next();
+        if (step.done) return step.value;
+      } while (Date.now() < until);
+      await cx.sleep(0);
+    }
+  }
+
+  async arrange(cx) {
+    const turn = this.turn = {}, { trees, folded } = this, rows = {};
+    if (!trees) return;
+    for (const name of GROUPS) {
+      rows[name] = await this.settle(cx, listing(trees[name], folded, name));
+      if (this.turn !== turn) return;
+    }
+    this.rows = rows;
+    cx.notify();
+  }
+
   refresh(cx) {
     if (this.loading) { this.again = true; return; }
     const at = location(), key = keyOf(at), started = Date.now();
@@ -95,19 +124,23 @@ export class Panel {
     this.dirty = false;
     cx.spawn(async (cx) => {
       try {
-        if (!at.cwd) { this.root = null; this.files = NONE; this.commits.reset(); this.error = "No folder"; return; }
+        if (!at.cwd) { this.root = null; this.clear(); this.commits.reset(); this.error = "No folder"; return; }
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: at.cwd, on: at.on });
-        if (top.code !== 0) { this.root = null; this.files = NONE; this.commits.reset(); this.error = "Not a git repository"; return; }
+        if (top.code !== 0) { this.root = null; this.clear(); this.commits.reset(); this.error = "Not a git repository"; return; }
         const root = top.stdout.replace(/\r?\n$/, "");
         const out = await git.must(git.read(root, at.on, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]));
         const branch = await git.read(root, at.on, ["branch", "--show-current"]);
-        if (root !== this.root || at.on !== this.on) { this.message = ""; this.input.set_value(""); this.folded = new Set(); this.commits.reset(); }
+        const moved = root !== this.root || at.on !== this.on, fresh = moved || out !== this.text, trees = {};
+        const files = fresh ? await this.settle(cx, parsing(out)) : this.files;
+        if (fresh) for (const name of GROUPS) trees[name] = await this.settle(cx, planting(files[name]));
+        if (moved) { this.message = ""; this.input.set_value(""); this.folded = new Set(); this.clear(); this.commits.reset(); }
         this.root = root;
         this.on = at.on;
         this.branch = branch.stdout.trim();
-        this.files = parseStatus(out);
+        if (fresh) { this.files = files; this.trees = trees; this.text = out; }
         this.error = null;
         this.watch(root, at.on, cx);
+        if (fresh) await this.arrange(cx);
         cx.notify();
         await this.commits.read(root, at.on, this.branch);
       } catch (e) {
@@ -154,27 +187,27 @@ export class Panel {
 
   group(title, name, files, t, out) {
     if (!files.length) return;
-    out.push(() => this.groupRow(title, name, files, t));
-    if (this.folded.has(`#${name}`)) return;
-    for (const row of this.tree(files, name)) out.push(() => (row.dir ? this.folderRow(row, files, name, t) : this.fileRow(row, t)));
+    out.push({ count: 1, draw: () => this.groupRow(title, name, files, t) });
+    const rows = this.rows[name];
+    if (!rows || this.folded.has(`#${name}`)) return;
+    out.push({ count: rows.length, draw: (i) => (rows[i].dir ? this.folderRow(rows[i], files, name, t) : this.fileRow(rows[i], t)) });
   }
 
-  tree(files, name) {
-    const known = this.trees.get(name);
-    if (known?.files === files && known.folded === this.folded) return known.rows;
-    const rows = treeRows(files, this.folded, name);
-    this.trees.set(name, { files, folded: this.folded, rows });
-    return rows;
+  inFolder(files, path) {
+    const known = this.near;
+    if (known?.files === files && known.path === path) return known.inside;
+    const inside = filesIn(files, path);
+    this.near = { files, path, inside };
+    return inside;
   }
 
   groupRow(title, name, files, t) {
     const key = `#${name}`, open = !this.folded.has(key), hot = this.hot === key;
-    const tracked = hot ? files.filter((f) => !f.untracked) : [];
     return h_flex().id(`sc-${key}`).h(ROW).flex_none().px(6).gap(6).items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_hover((on, cx) => this.hover(key, on, cx)).on_click((_e, cx) => this.fold(key, cx))
       .child(glyph(open ? "chevron-down" : "chevron-right").size(12).flex_none().text_color(t.dim))
       .child(div().flex_1().min_w(0).truncate().font_medium().child(title))
-      .when(hot && name === "changes" && tracked.length > 0, (e) => e.child(iconButton("sc-discard-all", "discard", "Discard all changes (new files stay)", t, () => askDiscard(this.id, this.root, this.on, tracked))))
+      .when(hot && name === "changes" && files.some((f) => !f.untracked), (e) => e.child(iconButton("sc-discard-all", "discard", "Discard all changes (new files stay)", t, () => askDiscard(this.id, this.root, this.on, files.filter((f) => !f.untracked)))))
       .when(hot && name !== "conflicts", (e) => e.child(name === "staged"
         ? iconButton("sc-unstage-all", "minus", "Unstage all", t, (cx) => this.move(files, false, cx))
         : iconButton("sc-stage-all", "plus", "Stage all", t, (cx) => this.move(files, true, cx))))
@@ -183,7 +216,7 @@ export class Panel {
 
   folderRow(row, files, group, t) {
     const key = `${row.key}/`, hot = this.hot === key, { root, on } = this;
-    const inside = hot && group !== "conflicts" ? filesIn(files, row.path) : [], some = inside.length === 1 ? "1 file" : `${inside.length} files`;
+    const inside = hot && group !== "conflicts" ? this.inFolder(files, row.path) : [], some = inside.length === 1 ? "1 file" : `${inside.length} files`;
     const trash = git.canTrash(on), discarded = group === "changes" ? inside.filter((f) => trash || !f.untracked) : [];
     return h_flex().id(`sc-${row.key}/`).h(ROW).flex_none().pl(14 + row.depth * 12).pr(8).gap(6).items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_hover((over, cx) => this.hover(key, over, cx)).on_click((_e, cx) => this.fold(row.key, cx))
@@ -221,8 +254,8 @@ export class Panel {
 
   fold(key, cx) {
     if (!this.folded.delete(key)) this.folded.add(key);
-    this.trees.clear();
     cx.notify();
+    if (key[0] !== "#") cx.spawn((cx) => this.arrange(cx));
   }
 
   take(cx) {
@@ -261,11 +294,12 @@ export class Panel {
   render(cx) {
     this.take(cx);
     const t = theme(), { conflicts, staged, changes, limited } = this.files, bare = props()?.bare === true;
-    const count = staged.length || changes.length, rows = [];
+    const count = staged.length || changes.length, parts = [];
     const enabled = Boolean(this.message.trim() && this.root && count && !this.busy);
-    this.group("Conflicts", "conflicts", conflicts, t, rows);
-    this.group("Staged changes", "staged", staged, t, rows);
-    this.group("Changes", "changes", changes, t, rows);
+    this.group("Conflicts", "conflicts", conflicts, t, parts);
+    this.group("Staged changes", "staged", staged, t, parts);
+    this.group("Changes", "changes", changes, t, parts);
+    const rows = joined(parts);
     const label = this.busy ? "Working…" : staged.length ? `Commit ${count} staged` : count ? `Commit all ${count}` : "Commit";
     return v_flex().id("source-control").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13).track_focus(this.handle)
       .when(!bare, (e) => e.rounded(10).bg(t.background).border_1().border_color(t.border))
@@ -289,7 +323,7 @@ export class Panel {
         .on_window_mouse_move((e, cx) => this.commits.drag(e, cx)).on_window_mouse_up("left", (_e, cx) => this.commits.drop(cx))
         .child(this.list.render(rows, (e) => e.p(6)
           .when(!rows.length, (e) => e.child(div().p(8).text_color(t.dim).child(this.error ?? (this.root ? "No changes" : "Loading changes…"))))).border_t(1).border_color(t.border))
-        .when(limited, (e) => e.child(div().flex_none().px(12).py(4).text_size(11).text_color(t.dim).child("Showing the first 2,000 changes")))
+        .when(Boolean(limited), (e) => e.child(div().flex_none().px(12).py(4).text_size(11).text_color(t.dim).child(`Showing the first ${limited.shown} of ${limited.total} changes`)))
         .child(this.commits.render(t)));
   }
 }
