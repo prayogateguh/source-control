@@ -87,7 +87,7 @@ export class Commits {
 
   check(cx) {
     const { remote } = this.info;
-    if (remote && !this.panel.busy) this.sync(cx, `check ${remote}`, (root, on) => git.fetchFrom(root, on, remote));
+    if (remote && !this.panel.locked) this.sync(cx, `check ${remote}`, (root, on) => git.fetchFrom(root, on, remote));
     else this.panel.refresh(cx);
   }
 
@@ -113,7 +113,7 @@ export class Commits {
   }
 
   header(t) {
-    const { info, panel, open } = this, free = Boolean(panel.root && this.ready && !panel.busy), branch = Boolean(panel.branch && info.remote);
+    const { info, panel, open } = this, free = Boolean(panel.root && this.ready && !panel.locked), branch = Boolean(panel.branch && info.remote);
     return h_flex().id("sc-commits").h(32).flex_none().pl(12).pr(10).gap(4).items_center().cursor_pointer().on_click((_e, cx) => this.toggle(cx))
       .child(glyph(open ? "chevron-down" : "chevron-right").size(12).flex_none().text_color(t.dim))
       .child(div().flex_1().min_w(0).truncate().font_medium().child("Commits"))
@@ -165,7 +165,7 @@ export class Commits {
       .child(glyph("cloud").size(14).flex_none().text_color(t.dim))
       .child(div().flex_none().child(this.state()))
       .when(this.unpublished, (e) => e.child(div().flex_1()).child(h_flex().id("sc-publish").h(20).px(8).gap(5).items_center().flex_none().rounded(5).bg(t.solid).text_color(t.solid_foreground).text_size(11.5)
-        .tooltip(`Create “${panel.branch}” on ${info.remote}`).when(panel.busy, (e) => e.opacity(0.5)).when(!panel.busy, (e) => e.cursor_pointer().hover((s) => s.opacity(0.88)).on_click(() => this.push()))
+        .tooltip(`Create “${panel.branch}” on ${info.remote}`).when(panel.locked, (e) => e.opacity(0.5)).when(!panel.locked, (e) => e.cursor_pointer().hover((s) => s.opacity(0.88)).on_click(() => this.push()))
         .child(glyph("publish").size(12).flex_none().text_color(t.solid_foreground)).child("Publish branch")))
       .when(!this.unpublished && Boolean(info.fetched), (e) => e.child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`Last fetched ${ago(info.fetched)}`))));
     if (!info.commits.length) out.push(note("No commits yet"));

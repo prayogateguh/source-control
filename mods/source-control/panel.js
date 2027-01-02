@@ -41,8 +41,12 @@ export class Panel {
     this.clear();
     this.hot = null;
     this.message = "";
+    this.waiting = [];
+    this.line = Promise.resolve();
+    this.queued = this.loud = 0;
     this.list = new LongList("sc-list");
     this.commits = new Commits(this);
+    this.committing = false;
     this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Commit message" });
     this.input.on("change", (_e, cx) => { this.message = this.input.value(); cx.notify(); });
@@ -62,7 +66,7 @@ export class Panel {
       for (;;) {
         const command = await nextCommand();
         if (command === "undo-discard") await this.act(cx, () => git.undoDiscard(), "Couldn't undo the discard");
-        if (command === "switch-branch" && this.root && !this.busy) pickBranch(this.id, this.root, this.on, "dialog");
+        if (command === "switch-branch" && this.root && !this.locked) pickBranch(this.id, this.root, this.on, "dialog");
       }
     });
   }
@@ -115,9 +119,18 @@ export class Panel {
     cx.notify();
   }
 
+  get busy() { return this.queued > 0; }
+  get locked() { return this.committing || this.loud > 0; }
+
+  reload(cx) {
+    return new Promise((done) => { this.waiting.push(done); this.refresh(cx); });
+  }
+
   refresh(cx) {
     if (this.loading) { this.again = true; return; }
-    const at = location(), key = keyOf(at), started = Date.now();
+    const at = location(), key = keyOf(at), started = Date.now(), waiting = this.waiting;
+    const shown = () => { for (const done of waiting.splice(0)) done(); };
+    this.waiting = [];
     this.key = key;
     this.pollAt = started + POLL;
     this.loading = true;
@@ -129,25 +142,28 @@ export class Panel {
         if (top.code !== 0) { this.root = null; this.clear(); this.commits.reset(); this.error = "Not a git repository"; return; }
         const root = top.stdout.replace(/\r?\n$/, "");
         const out = await git.must(git.read(root, at.on, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]));
-        const branch = await git.read(root, at.on, ["branch", "--show-current"]);
+        const [branch, merging] = await Promise.all([git.read(root, at.on, ["branch", "--show-current"]), git.merging(root, at.on)]);
         const moved = root !== this.root || at.on !== this.on, fresh = moved || out !== this.text, trees = {};
         const files = fresh ? await this.settle(cx, parsing(out)) : this.files;
         if (fresh) for (const name of GROUPS) trees[name] = await this.settle(cx, planting(files[name]));
         if (moved) { this.message = ""; this.input.set_value(""); this.folded = new Set(); this.clear(); this.commits.reset(); }
         this.root = root;
         this.on = at.on;
+        this.merging = merging;
         this.branch = branch.stdout.trim();
         if (fresh) { this.files = files; this.trees = trees; this.text = out; }
         this.error = null;
         this.watch(root, at.on, cx);
         if (fresh) await this.arrange(cx);
         cx.notify();
+        shown();
         await this.commits.read(root, at.on, this.branch);
       } catch (e) {
         this.error = git.message(e);
       } finally {
         const now = Date.now();
         this.loading = false;
+        shown();
         this.nextAt = now + Math.min(60000, 300 + 3 * (now - started));
         this.pollAt = now + Math.max(POLL, 5 * (now - started));
         if (this.again) { this.again = false; this.refresh(cx); }
@@ -156,13 +172,23 @@ export class Panel {
     });
   }
 
-  async act(cx, work, failed) {
-    if (this.busy) return false;
-    this.busy = true;
+  act(cx, work, failed, quiet = false) {
+    const loud = quiet ? 0 : 1;
+    this.queued++;
+    this.loud += loud;
     cx.notify();
-    try { await work(); return true; }
-    catch (e) { notify({ title: failed, body: explain(git.message(e)), level: "error" }); return false; }
-    finally { this.busy = false; this.refresh(cx); cx.notify(); }
+    const turn = this.line.then(async () => {
+      try { await work(); return true; }
+      catch (e) { notify({ title: failed, body: explain(git.message(e)), level: "error" }); return false; }
+      finally {
+        await this.reload(cx);
+        this.queued--;
+        this.loud -= loud;
+        cx.notify();
+      }
+    });
+    this.line = turn.catch(() => {});
+    return turn;
   }
 
   move(files, stage, cx) {
@@ -171,17 +197,24 @@ export class Panel {
     cx.spawn((cx) => this.act(cx, async () => {
       await (stage ? git.stage : git.unstage)(root, on, paths);
       git.changed(root, on);
-    }, stage ? "Couldn't stage it" : "Couldn't unstage it"));
+    }, stage ? "Couldn't stage it" : "Couldn't unstage it", true));
   }
 
   commit(cx) {
-    const text = this.message.trim(), { root, on, files } = this;
-    const count = files.staged.length || files.changes.length;
-    if (!text || !root || !count || this.busy) return;
-    if (files.conflicts.length) return notify({ title: "Couldn't commit", body: "Stage the files in conflict first", level: "error" });
+    const { root, on, message, files } = this, text = message.trim();
+    if (!root || this.locked || !(this.busy || this.merging || files.staged.length || files.changes.length)) return;
+    if (!text) return this.input.focus();
+    const all = !files.staged.length && !this.busy && !this.merging;
+    this.committing = true;
+    cx.notify();
     cx.spawn(async (cx) => {
-      const done = await this.act(cx, async () => { await git.commit(root, on, text, !files.staged.length); git.changed(root, on); }, "Couldn't commit");
-      if (done && this.root === root) { this.message = ""; this.input.set_value(""); cx.notify(); }
+      try {
+        await this.act(cx, async () => {
+          await git.commit(root, on, text, all);
+          if (this.root === root && this.message === message) { this.message = ""; this.input.set_value(""); }
+          git.changed(root, on);
+        }, "Couldn't commit");
+      } finally { this.committing = false; cx.notify(); }
     });
   }
 
@@ -282,7 +315,7 @@ export class Panel {
   }
 
   branchButton(t) {
-    const free = !this.busy;
+    const free = !this.locked;
     return h_flex().id("sc-branch").min_w(0).h(22).px(6).gap(5).items_center().rounded(5).text_color(t.muted).tooltip(`${this.branch || "No branch checked out"}\nClick to switch branch`)
       .when(free, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => pickBranch(this.id, this.root, this.on)))
       .when(!free, (e) => e.opacity(0.5))
@@ -295,12 +328,12 @@ export class Panel {
     this.take(cx);
     const t = theme(), { conflicts, staged, changes, limited } = this.files, bare = props()?.bare === true;
     const count = staged.length || changes.length, parts = [];
-    const enabled = Boolean(this.message.trim() && this.root && count && !this.busy);
+    const ready = Boolean(this.root && (count || this.merging) && !this.locked), enabled = ready && Boolean(this.message.trim());
     this.group("Conflicts", "conflicts", conflicts, t, parts);
     this.group("Staged changes", "staged", staged, t, parts);
     this.group("Changes", "changes", changes, t, parts);
     const rows = joined(parts);
-    const label = this.busy ? "Working…" : staged.length ? `Commit ${count} staged` : count ? `Commit all ${count}` : "Commit";
+    const label = this.committing ? "Committing…" : this.locked ? "Working…" : staged.length ? `Commit ${count} staged` : this.merging && !conflicts.length ? "Commit merge" : count ? `Commit all ${count}` : "Commit";
     return v_flex().id("source-control").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13).track_focus(this.handle)
       .when(!bare, (e) => e.rounded(10).bg(t.background).border_1().border_color(t.border))
       .on_key_down((e, cx) => {
@@ -312,13 +345,13 @@ export class Panel {
         .child(div().font_medium().child("Changes"))
         .child(h_flex().flex_1().min_w(0).justify_end().when(Boolean(this.root), (e) => e.child(this.branchButton(t)))
           .when(this.commits.pending, (e) => e.child(this.commits.counts(t)))
-          .when(this.commits.unpublished, (e) => e.child(iconButton("sc-publish-branch", "publish", `Publish “${this.branch}” to ${this.commits.info.remote}`, t, () => this.commits.push(), { enabled: !this.busy }))))
-        .child(iconButton("sc-refresh", "refresh", this.commits.info.remote ? `Refresh and check ${this.commits.info.remote} for new commits` : "Refresh", t, (cx) => this.commits.check(cx), { enabled: !this.busy })))
+          .when(this.commits.unpublished, (e) => e.child(iconButton("sc-publish-branch", "publish", `Publish “${this.branch}” to ${this.commits.info.remote}`, t, () => this.commits.push(), { enabled: !this.locked }))))
+        .child(iconButton("sc-refresh", "refresh", this.commits.info.remote ? `Refresh and check ${this.commits.info.remote} for new commits` : "Refresh", t, (cx) => this.commits.check(cx), { enabled: !this.locked })))
       .child(v_flex().flex_none().px(10).pb(8).gap(6)
         .child(div().id("sc-message").h(32).px(10).flex().items_center().rounded(8).border_1().border_color(this.typing ? t.accent : t.border).cursor_text()
           .child(Input.new(this.input).h_full().text_size(12.5).text_color(t.foreground)))
         .child(div().id("sc-commit").h(30).flex().items_center().justify_center().gap(6).rounded(8).bg(enabled ? t.solid : t.raised)
-          .text_color(enabled ? t.solid_foreground : t.dim).text_size(12.5).when(enabled, (e) => e.cursor_pointer()).on_click((_e, cx) => this.commit(cx)).child(label)))
+          .text_color(enabled ? t.solid_foreground : t.dim).text_size(12.5).when(ready, (e) => e.cursor_pointer()).when(ready && !enabled, (e) => e.tooltip("Type a commit message first")).on_click((_e, cx) => this.commit(cx)).child(label)))
       .child(v_flex().id("sc-split").flex_1().min_h(0)
         .on_window_mouse_move((e, cx) => this.commits.drag(e, cx)).on_window_mouse_up("left", (_e, cx) => this.commits.drop(cx))
         .child(this.list.render(rows, (e) => e.p(6)

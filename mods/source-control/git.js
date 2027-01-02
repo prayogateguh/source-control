@@ -2,7 +2,7 @@ import { appHome, exec, notify, panes, readTextFile, run, setShared, shared, spa
 import { partsOf } from "./lines.js";
 import { BRANCHES_FORMAT, BRANCH_FORMAT, LOG_FORMAT, parseBranch, parseBranches, parseLog, parseNames } from "./log.js";
 import { latest, revisions } from "./revisions.js";
-import { batchesOf, parseKept, parseTrashed } from "./status.js";
+import { batchesOf, parseKept, parseStatus, parseTrashed } from "./status.js";
 
 export const MOD = "source-control";
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false"];
@@ -60,8 +60,13 @@ export async function unstage(root, on, paths) {
   await batches(paths, (some) => write(root, on, head ? ["restore", "--staged", "--", ...some] : ["rm", "--cached", "-q", "--", ...some]));
 }
 
+export const merging = async (root, on) => (await read(root, on, ["rev-parse", "--verify", "-q", "MERGE_HEAD"])).code === 0;
+
 export async function commit(root, on, text, all) {
-  if (all) await plain(root, on, ["add", "-A"]);
+  const { conflicts, staged } = parseStatus(await must(read(root, on, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=no"])));
+  if (conflicts.length) throw new Error("Stage the files in conflict first");
+  if (!staged.length && all) await plain(root, on, ["add", "-A"]);
+  else if (!staged.length && !(await merging(root, on))) throw new Error("Nothing is staged any more, so nothing was committed");
   await plain(root, on, ["commit", "-m", text]);
 }
 
