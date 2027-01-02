@@ -1,0 +1,21 @@
+--- a/file-editor/main.js
++++ b/file-editor/main.js
+@@ -79,3 +79,3 @@
+ // The Search panel (`project-search`), and what it reads in shared state (its header).
+-const SEARCH = "project-search", ASK = "project-search.toggle-ask";
++const SEARCH = "find-text", ASK = "find-text.toggle-ask";
+ // A request older than this was left by a window that closed before it was taken.
+--- a/file-explorer/main.js
++++ b/file-explorer/main.js
+@@ -38,3 +38,3 @@
+ // The Search panel, which its own command shows.
+-const SEARCH = "project-search";
++const SEARCH = "find-text";
+ const CLEAR = "#00000000";
+--- a/file-explorer/menu.js
++++ b/file-explorer/menu.js
+@@ -22,3 +22,3 @@
+ // The Search panel: what it reads in shared state, and the command that shows it (its header).
+-const SEARCH = "project-search";
++const SEARCH = "find-text";
+ const ROW = 31;
