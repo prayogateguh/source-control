@@ -1,119 +1,3 @@
---- a/main.js
-+++ b/main.js
-@@ -38,10 +38,11 @@
- // line-up, line-down, duplicate, next-same, next-change, prev-change, search-project.
- import { View, div, svg, image } from "gpui-kit";
- import { v_flex, h_flex, Editor, EditorState, InputState, Input, TextareaState, Textarea, TextView, v_virtual_list, VirtualListScrollHandle, ScrollHandle, Scrollbar } from "gpui-base";
--import { props, shared, setShared, readTextFile, writeTextFile, exec, theme, settings, nextCommand, notify, keys, checking, panes, focused, layout, run, openOverlay, closeOverlay, appHome, window as app } from "herdr";
-+import { props, shared, setShared, readTextFile, writeTextFile, exec, theme, settings, nextCommand, notify, keys, checking, panes, spaces, focused, layout, run, openOverlay, closeOverlay, appHome, window as app } from "herdr";
- import * as edit from "./edit.js";
- import * as diff from "./diff.js";
- import * as remote from "./remote.js";
-+import { Blame } from "./blame.js";
- import * as fieldKeys from "./fieldkeys.js";
- import * as previews from "./preview.js";
- import * as mediaZoom from "./media-zoom.mjs";
-@@ -62,6 +63,7 @@
- };
- // The diff pane (`git-diff`), which shows a file's history, and what it reads in shared state.
- const DIFF = "git-diff", DIFF_OPEN = "git-diff.open";
-+const SOURCE = "source-control", SOURCE_HISTORY = "source-control.history", BLAME_TICK = 200;
- // The Search panel (`project-search`), and what it reads in shared state (its header).
- const SEARCH = "project-search", ASK = "project-search.toggle-ask";
- // A request older than this was left by a window that closed before it was taken.
-@@ -181,6 +183,7 @@
-     this.handle = cx.focus_handle();
-     // Keys that need to win inside native text fields: see fieldkeys.js.
-     fieldKeys.bind(MOD, cx);
-+    this.blame = new Blame();
-     this.restore(cx);
-     // Background work: not in a check, which would leave the loop and the timer stranded.
-     if (checking()) return;
-@@ -189,9 +192,11 @@
-     });
-     // Whether the diff pane is installed: a tab's menu offers a file's history only then.
-     cx.spawn(async () => { this.diffThere = await readTextFile(`${appHome()}/mods/${DIFF}/mod.json`).then(text => text != null, () => false); });
-+    cx.spawn(async cx => { this.sourceThere = await readTextFile(`${appHome()}/mods/${SOURCE}/mod.json`).then(text => text != null, () => false); cx.notify(); });
-     // A file on another machine is read again when its tab is shown, not on a timer.
-     previews.prune();
-     cx.timer.every(LOOK_TICK, cx => this.poll(cx));
-+    cx.timer.every(BLAME_TICK, cx => this.blameLine(cx));
-   }
- 
-   // The timed look at the file shown. Not while Herdr is not the active app; the first tick
-@@ -1329,6 +1334,7 @@
-       return;
-     }
-     if (name === "toggle-pin" || name === "history" || Object.hasOwn(TAB_ACTIONS, name)) return this.tabAction(name, d, cx);
-+    if (name === "prev-revision") return this.earlier(d?.of ?? d);
-     if (name === "next-change") return this.change(1, null, cx);
-     if (name === "prev-change") return this.change(-1, null, cx);
-     if (name === "search-project") {
-@@ -1507,6 +1513,26 @@
-       else run("pane.split", { pane: me.pane, direction: "down", mod: DIFF, props: { tab } });
-       cx.notify();
-     });
-+  }
-+
-+  blameLine(cx) {
-+    const d = this.doc();
-+    if (!this.sourceThere || !d?.state || !d.path || d.preview) return this.blame.look(cx, null);
-+    const text = d.text, dirty = d.dirty;
-+    if (this.blamedText !== text) { this.blamedText = text; this.blamedTurn = (this.blamedTurn ?? 0) + 1; }
-+    const line = text.slice(0, d.state.selected_range().start).split("\n").length;
-+    this.blame.look(cx, JSON.stringify([d.id, line, this.blamedTurn, dirty, d.oid]), () => ({
-+      cwd: d.path.slice(0, d.path.lastIndexOf("/")) || "/", on: d.on, path: base(d.path), line, text: dirty ? text : null,
-+    }));
-+  }
-+
-+  earlier(d, more = {}) {
-+    const space = spaces().find(s => s.tabs.some(o => o.id === this.tab));
-+    if (!d?.path || !space || !this.sourceThere) return;
-+    setShared(SOURCE_HISTORY, { ...shared(SOURCE_HISTORY), [space.id]: { path: d.path, on: d.on ?? null, ...more, at: Date.now() } });
-+    const ids = new Set(space.tabs.map(o => o.id)), there = panes().find(p => p.mod === SOURCE && ids.has(p.tab));
-+    if (there) { run("tab.select", { id: there.tab }); run("pane.focus", { pane: there.pane }); }
-+    else run("tab.new", { name: "Changes", mod: SOURCE, props: { view: "diff", space: space.id } });
-   }
- 
-   // The tab's menu: what closes, the pin, and the other side. With one side a tab can make a
-@@ -1622,6 +1648,8 @@
-     const k = side.k, out = [];
-     // A button's command is for its own side, which the keyboard may not be on yet.
-     const does = name => cx => { this.enter(side); this.command(name, cx); };
-+    if (this.sourceThere && (d?.of ?? d)?.path) out.push(this.button(t, `fe-earlier-${k}`, svg(`mods/${SOURCE}/icons/ui/chevron-left.svg`).size(14).text_color(t.foreground),
-+      hint("Previous revision: what changed in this file", "prev-revision"), does("prev-revision")));
-     if (d?.state) {
-       if (!d.preview) out.push(this.button(t, `fe-wrap-${k}`, "Wrap", hint(d.wrap ? "Long lines wrap: scroll them sideways instead" : "Long lines scroll sideways: wrap them instead", "wrap"), does("wrap"), { on: d.wrap }));
-       if (d.kind) out.push(this.button(t, `fe-preview-${k}`, d.preview ? "Edit" : "Preview", hint(d.preview ? "Back to the text" : "Show it rendered", "preview"), does("preview"), { on: d.preview }));
-@@ -2078,10 +2106,12 @@
-     if (d.dirty || d.csvEdit?.changed) items.push(["Unsaved"]);
-     else if (d.readonly) items.push(["Read-only"]);
-     if (d.on) items.push(["SSH", "Remote file"]);
-+    const blame = d === this.doc() ? this.blame.label(`fe-blame-${n}`, t, { anchor: "bottom_right", open: (root, file) => this.earlier(d, { root, file }) }) : null;
-     return h_flex().id(`fe-status-${n}`).h(24).flex_none().min_w(0).px(10).gap(12).items_center().overflow_x_scroll()
-       .border_t(1).border_color(t.border).bg(t.surface).text_color(t.muted).text_size(11)
-       .children(items.map(([label, description], i) => div().id(`fe-stat-${n}-${i}`).flex_none().whitespace_nowrap()
--        .when(Boolean(description), el => el.tooltip(description)).child(label)));
-+        .when(Boolean(description), el => el.tooltip(description)).child(label)))
-+      .when(Boolean(blame), el => el.child(div().ml_auto().min_w(0).overflow_hidden().whitespace_nowrap().child(blame)));
-   }
- 
-   // A line that asks about a disk change or a pending close.
---- a/mod.json
-+++ b/mod.json
-@@ -28,6 +28,12 @@
-       "words": "url browser website"
-     },
-     {
-+      "title": "Editor: Previous Revision",
-+      "command": "file-editor.prev-revision",
-+      "group": "Editor",
-+      "words": "git history older changes diff source control"
-+    },
-+    {
-       "title": "Editor: Toggle Line Wrap",
-       "command": "file-editor.wrap",
-       "group": "Editor",
 --- /dev/null
 +++ b/blame.js
 @@ -0,0 +1,106 @@
@@ -335,3 +219,122 @@
 +  const first = Math.max(0, Math.min(at - Math.floor(most / 2), lines.length - most));
 +  return lines.slice(first, first + most).map((line, i) => ({ line, here: first + i === at }));
 +}
+--- a/main.js
++++ b/main.js
+@@ -38,11 +38,12 @@
+ // line-up, line-down, duplicate, next-same, next-change, prev-change, search-project.
+ import { View, div, svg, image } from "gpui-kit";
+ import { v_flex, h_flex, Button, Editor, EditorState, InputState, TextareaState, Textarea, TextView, v_virtual_list, VirtualListScrollHandle, ScrollHandle, Scrollbar } from "gpui-base";
+-import { props, shared, setShared, readTextFile, writeTextFile, exec, theme, settings, nextCommand, notify, keys, checking, panes, focused, layout, run, openOverlay, closeOverlay, appHome, window as app } from "herdr";
++import { props, shared, setShared, readTextFile, writeTextFile, exec, theme, settings, nextCommand, notify, keys, checking, panes, spaces, focused, layout, run, openOverlay, closeOverlay, appHome, window as app } from "herdr";
+ import { needsGit as nativeWindows } from "./sh.js";
+ import * as edit from "./edit.js";
+ import * as diff from "./diff.js";
+ import * as remote from "./remote.js";
++import { Blame } from "./blame.js";
+ import * as fieldKeys from "./fieldkeys.js";
+ import * as previews from "./preview.js";
+ import * as mediaZoom from "./media-zoom.mjs";
+@@ -76,6 +77,7 @@
+ const MENU_ROW = 31, MENU_LINE = 9;
+ // The diff pane (`git-diff`), which shows a file's history, and what it reads in shared state.
+ const DIFF = "git-diff", DIFF_OPEN = "git-diff.open";
++const SOURCE = "source-control", SOURCE_HISTORY = "source-control.history", BLAME_TICK = 200;
+ // The Search panel (`project-search`), and what it reads in shared state (its header).
+ const SEARCH = "project-search", ASK = "project-search.toggle-ask";
+ // A request older than this was left by a window that closed before it was taken.
+@@ -237,6 +239,7 @@
+     this.handle = cx.focus_handle();
+     // Keys that need to win inside native text fields: see fieldkeys.js.
+     fieldKeys.bind(MOD, cx);
++    this.blame = new Blame();
+     this.restore(cx);
+     // Background work: not in a check, which would leave the loop and the timer stranded.
+     if (checking()) return;
+@@ -245,9 +248,11 @@
+     });
+     // Whether the diff pane is installed: a tab's menu offers a file's history only then.
+     cx.spawn(async () => { this.diffThere = await readTextFile(`${appHome()}/mods/${DIFF}/mod.json`).then(text => text != null, () => false); });
++    cx.spawn(async cx => { this.sourceThere = await readTextFile(`${appHome()}/mods/${SOURCE}/mod.json`).then(text => text != null, () => false); cx.notify(); });
+     // A file on another machine is read again when its tab is shown, not on a timer.
+     previews.prune();
+     cx.timer.every(LOOK_TICK, cx => this.poll(cx));
++    cx.timer.every(BLAME_TICK, cx => this.blameLine(cx));
+   }
+ 
+   // The timed look at the file shown. Not while Herdr is not the active app; the first tick
+@@ -1457,6 +1462,7 @@
+       return;
+     }
+     if (name === "toggle-pin" || name === "history" || name === "reveal-in-finder" || Object.hasOwn(TAB_ACTIONS, name)) return this.tabAction(name, d, cx);
++    if (name === "prev-revision") return this.earlier(d?.of ?? d);
+     if (name === "next-change") return this.change(1, null, cx);
+     if (name === "prev-change") return this.change(-1, null, cx);
+     if (name === "search-project") {
+@@ -1638,6 +1644,26 @@
+     });
+   }
+ 
++  blameLine(cx) {
++    const d = this.doc();
++    if (!this.sourceThere || !d?.state || !d.path || d.preview) return this.blame.look(cx, null);
++    const text = d.text, dirty = d.dirty;
++    if (this.blamedText !== text) { this.blamedText = text; this.blamedTurn = (this.blamedTurn ?? 0) + 1; }
++    const line = text.slice(0, d.state.selected_range().start).split("\n").length;
++    this.blame.look(cx, JSON.stringify([d.id, line, this.blamedTurn, dirty, d.oid]), () => ({
++      cwd: d.path.slice(0, d.path.lastIndexOf("/")) || "/", on: d.on, path: base(d.path), line, text: dirty ? text : null,
++    }));
++  }
++
++  earlier(d, more = {}) {
++    const space = spaces().find(s => s.tabs.some(o => o.id === this.tab));
++    if (!d?.path || !space || !this.sourceThere) return;
++    setShared(SOURCE_HISTORY, { ...shared(SOURCE_HISTORY), [space.id]: { path: d.path, on: d.on ?? null, ...more, at: Date.now() } });
++    const ids = new Set(space.tabs.map(o => o.id)), there = panes().find(p => p.mod === SOURCE && ids.has(p.tab));
++    if (there) { run("tab.select", { id: there.tab }); run("pane.focus", { pane: there.pane }); }
++    else run("tab.new", { name: "Changes", mod: SOURCE, props: { view: "diff", space: space.id } });
++  }
++
+   // The popup asks Files for its displayed folder. Never borrow another
+   // menu's answer or guess a terminal when Files is absent or out of date.
+   copyText(relative) {
+@@ -1813,6 +1839,10 @@
+     const k = side.k, out = [];
+     // A button's command is for its own side, which the keyboard may not be on yet.
+     const does = name => cx => { this.enter(side); this.command(name, cx); };
++    if (this.sourceThere && (d?.of ?? d)?.path) {
++      const [act, press] = this.uses(does("prev-revision"));
++      out.push(C.icon(t, `fe-earlier-${k}`, `mods/${SOURCE}/icons/ui/chevron-left.svg`, hint("Previous revision: what changed in this file", "prev-revision"), act, { press }));
++    }
+     if (d?.state) {
+       if (!d.preview) out.push(this.button(t, `fe-wrap-${k}`, "Wrap", hint(d.wrap ? "Don't wrap long lines" : "Wrap long lines", "wrap"), does("wrap"), { on: d.wrap }));
+       if (d.kind) out.push(this.button(t, `fe-preview-${k}`, "Preview", hint(d.preview ? "Back to the text" : "Show it rendered", "preview"), does("preview"), { on: d.preview }));
+@@ -2641,10 +2671,12 @@
+     else if (d.readonly || ["pdf", "document", "sheet"].includes(d.kind)) items.push(["Read-only"]);
+     if (media?.clipped) items.push(["Partial preview", "Some content exceeded the preview limits"]);
+     if (d.on) items.push(["SSH", "Remote file"]);
++    const blame = d === this.doc() ? this.blame?.label(`fe-blame-${n}`, t, { anchor: "bottom_right", open: (root, file) => this.earlier(d, { root, file }) }) : null;
+     return h_flex().id(`fe-status-${n}`).h(24).flex_none().min_w(0).px(10).gap(12).items_center().overflow_x_scroll()
+       .border_t(1).border_color(t.border).bg(t.surface).text_color(t.muted).text_size(11)
+       .children(items.map(([label, description], i) => div().id(`fe-stat-${n}-${i}`).flex_none().whitespace_nowrap()
+-        .when(Boolean(description), el => el.tooltip(description)).child(label)));
++        .when(Boolean(description), el => el.tooltip(description)).child(label)))
++      .when(Boolean(blame), el => el.child(div().ml_auto().min_w(0).overflow_hidden().whitespace_nowrap().child(blame)));
+   }
+ 
+   // A line that asks about a disk change or a pending close.
+--- a/mod.json
++++ b/mod.json
+@@ -28,6 +28,12 @@
+       "words": "url browser website"
+     },
+     {
++      "title": "Editor: Previous revision",
++      "command": "file-editor.prev-revision",
++      "group": "Editor",
++      "words": "git history older changes diff source control"
++    },
++    {
+       "title": "Editor: Toggle line wrap",
+       "command": "file-editor.wrap",
+       "group": "Editor",
