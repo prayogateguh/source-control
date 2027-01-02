@@ -57,8 +57,9 @@ Agent statuses (working, blocked, done, idle) aren't shown. The panel follows th
 - 50 commits show at first; "Show more commits" adds 50. Whether the section is folded is remembered.
 - **Drag the top edge of Commits** (a 6 px strip that only changes the pointer) to resize it; double-click it to go back to half. Both lists keep at least 84 px. The share of the height is remembered.
 - **The file changes on disk during an edit:** a bar offers "Use the file on disk" or "Save my version". Nothing is overwritten before the person picks.
+- **Find in the file:** `cmd-f` (`ctrl-f` on Windows) or the magnifier in the header opens a 440 by 36 px box that floats in the top right corner, left of the minimap, with the selected text in its field. A match is kept six rows from the edge, so the box doesn't cover it, except in the first lines of a file. It works the same for changes, staged versions and commits. Typing goes to the first match at or below the cursor, or the top of the view when the cursor is off screen. Enter and Shift+Enter step and go round; `cmd-g` and `cmd-shift-g` (`f3`, `shift-f3`) do so from the text too. All matches are lit orange on both sides, and the current one yellow; the count, like "3 of 28", takes a line that didn't change once. Clicking elsewhere in the text makes the next step start there. `Aa`, `ab` and `.*` are match case, whole word and regular expression. Edits, another file and hiding the old version search again without moving the view. Escape or × closes it, with the match selected and the keyboard in the text.
 - **Keys**, while the panel or the diff has the keyboard: `cmd-s` saves, `alt-f5` and `alt-shift-f5` go to the next and previous change, `alt-f6` and `alt-shift-f6` to the next and previous revision, and `cmd-shift-b` opens the branch list in the middle of the window.
-- **Command palette:** "Source Control: Switch Branch", "Previous Revision", "Next Revision" and "Undo Discard".
+- **Command palette:** "Source Control: Find in File", "Switch Branch", "Previous Revision", "Next Revision" and "Undo Discard".
 
 Nothing is animated.
 
@@ -73,13 +74,16 @@ One mod, `source-control`, with `"place": "none"`. It draws one of four views, b
 | `{ "confirm": { ... } }` | the discard and push dialogs; opened with `openOverlay` |
 | `{ "branches": { "owner", "root", "on" } }` | the branch list; opened with `openOverlay`. `owner` is the panel that does the switch, and may be left out |
 
-To show it, put the panel where the built-in `changes` mod is in the layout: `{ "mod": "source-control", "props": { "bare": true } }`. Merge `keys.json` into the person's keys.
+To show it, put the panel where the built-in `changes` mod is in the layout: `{ "mod": "source-control", "props": { "bare": true } }`. Merge `keys.json` into the person's keys, and on Windows `keys.windows.json` too.
 
 | File | Job |
 | --- | --- |
 | `main.js` | picks the view |
 | `panel.js` | the list and the commit box |
 | `diff.js` | the editable diff |
+| `finder.js` | the diff's find box |
+| `search.js` | finds text on both sides, in reading order; no Herdr imports |
+| `steps.js` | runs long work in slices of 6 ms |
 | `branches.js` | the branch list |
 | `commits.js` | the Commits section |
 | `confirm.js` | the discard and push dialogs |
@@ -106,7 +110,7 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 
 **Art:** small line icons in `icons/ui/`, and file icons from Material Icon Theme (MIT, license in `icons/`).
 
-How the diff is drawn: the native `Editor` is transparent, so the bands and hatches sit behind live text. Gaps can't be drawn inside an editor, so the right side is several editors stacked, split only where more lines were removed than added. All of them have their full height inside one shared scroll area, which keeps the sides in step. Sideways, each editor is as wide as the longest line of either side, inside a scroll area per side, and both areas track one `ScrollHandle`. The changed words are bands too: the line's text drawn again in a clear color behind the editor, with a background on the changed parts, so they fit any font.
+How the diff is drawn: the native `Editor` is transparent, so the bands and hatches sit behind live text. Gaps can't be drawn inside an editor, so the right side is several editors stacked, split only where more lines were removed than added. All of them have their full height inside one shared scroll area, which keeps the sides in step. Sideways, each editor is as wide as the longest line of either side, inside a scroll area per side, and both areas track one `ScrollHandle`. The changed words are bands too: the line's text drawn again in a clear color behind the editor, with a background on the changed parts, so they fit any font. Find lights its matches the same way.
 
 An editor shapes all its lines on every frame, on screen or not: about 9 ms per 1,000 lines. So each side only has editors near the screen. An unchanged stretch longer than 800 lines gets one editor of about 800 lines around the view, and a new one when the view comes within 60 rows of its end, or within 200 once scrolling has paused. A part with unsaved typing keeps its editor, and with it its undo history. Line numbers, bands and buttons are drawn for the same rows. Before a jump, the rows at the target are made ready too, so it never shows an empty view.
 
@@ -119,6 +123,7 @@ The minimap is made of read-only `Editor`s of 400 rows at font size 1.8, the tex
 - `line_height` with a plain number is a multiplier. Pass `"21px"`.
 - Turn off the editor's own line numbers, folding and wrapping, and draw the numbers yourself, or the rows drift from the bands.
 - Rebuild the stacked editors only after focus leaves them. Doing it while typing loses the cursor and the undo history.
+- Herdr gives a mod's pane no keyboard when its tab is selected: keys keep going to the terminal that had it, out of sight. Take the keyboard when `focused().pane` becomes this pane. Only then, not whenever the diff is without it, or text meant for the commit box lands in the file.
 - An editor can scroll past its last line by half its own height, so one as tall as its text still scrolls inside itself and the text slides off the bands. Make it more than twice as tall as its text and clip the rest; then the wheel scrolls the shared area.
 - An editor keeps the syntax colors it was made with. Make the editors again when the theme changes, or text can vanish when light and dark mode switch.
 - Editors at full height and width don't scroll to the cursor, so move the shared scroll areas yourself, down and sideways.

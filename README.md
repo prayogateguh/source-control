@@ -7,6 +7,7 @@ A mod for the [Herdr](https://herdr.dev) app that turns the Changes panel into a
 ## Features
 
 - Edit the live file inside the diff and save with `cmd-s`.
+- Find text in the file with `cmd-f`, in your changes and in any commit. It searches the old and the new version.
 - Both sides scroll together, down and sideways, and the exact words that changed are highlighted inside each changed line.
 - When lines are wider than the view, a scrollbar under each side moves both sideways.
 - Long files open fast and scroll smoothly: only the part near the screen is drawn.
@@ -38,23 +39,29 @@ Show it in my layout in place of the built-in changes mod.
 Or by hand:
 
 1. Copy `mods/source-control` to `~/.config/herdr-app/mods/source-control`.
-2. Merge `keys.json` into `~/.config/herdr-app/keys.json`.
+2. Merge `keys.json` into `~/.config/herdr-app/keys.json`. On Windows, merge `keys.windows.json` too.
 3. In your layout file in `~/.config/herdr-app/layouts/`, find the block that shows the `changes` mod and make it `{ "mod": "source-control", "props": { "bare": true } }`.
 
 To go back, change that block's mod to `changes` again.
 
 ## Shortcuts
 
-| Keys | Action |
-| --- | --- |
-| `cmd-s` | Save the file |
-| `alt-f5` | Next change |
-| `alt-shift-f5` | Previous change |
-| `alt-f6` | Next revision |
-| `alt-shift-f6` | Previous revision |
-| `cmd-shift-b` | Switch branch |
+| Keys | Windows | Action |
+| --- | --- | --- |
+| `cmd-s` | `ctrl-s` | Save the file |
+| `cmd-f` | `ctrl-f` | Find text in the file |
+| `cmd-g`, `cmd-shift-g` | `f3`, `shift-f3` | Next and previous match |
+| `alt-f5` | the same | Next change |
+| `alt-shift-f5` | the same | Previous change |
+| `alt-f6` | the same | Next revision |
+| `alt-shift-f6` | the same | Previous revision |
+| `cmd-shift-b` | `ctrl-shift-b` | Switch branch |
 
-They work while the panel or the diff has the keyboard. Switching branch, both revisions and undoing a discard are in the command palette too, under "Source Control".
+They work while the panel or the diff has the keyboard. Find works in the diff only.
+
+The find box opens in the top right corner. In it, `enter` and `shift-enter` go to the next and previous match too, and `escape` closes it with the match selected. `Aa` matches case, `ab` whole words, and `.*` takes a regular expression. Select text before you press `cmd-f` to look for that.
+
+Switching branch, both revisions and undoing a discard are in the command palette too, under "Source Control".
 
 ## Good to know
 
@@ -63,6 +70,7 @@ They work while the panel or the diff has the keyboard. Switching branch, both r
 - A commit message is kept per repository until you commit it, also across a restart.
 - Reverting one change saves the file at once, unless it already had unsaved edits.
 - Switching branches keeps your uncommitted changes. If they would be overwritten, git refuses, and the mod says how many files are in the way.
+- Find counts a line that didn't change once, though it shows on both sides. With the old version hidden, only the new one is searched. A match can't go across lines, and at most 20,000 are listed.
 - In the diff, blame is written after the line. When the line leaves no room for it, it's in the header.
 - The card says "Not pushed yet" in place of the web button when no remote branch has the commit.
 - Pull only fast-forwards. If both sides have new commits, git refuses and the mod shows its message.
@@ -73,7 +81,7 @@ They work while the panel or the diff has the keyboard. Switching branch, both r
 - In a stretch of more than 800 lines, a selection covers only the part near the screen. After you edit such a part, the cursor stops at its ends: click past them to go on.
 - "Open in the editor" needs the `file-editor` mod from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools).
 
-Built and tried on Herdr 0.1.21 for macOS. New files can be discarded only on a Mac.
+Built and tried on Herdr 0.1.21 for macOS. The Windows keys haven't been tried on Windows. New files can be discarded only on a Mac.
 
 The mod runs `git`, `sh`, `test` and `/usr/bin/trash`, and reads and writes files in the repository you're working in. It reaches the network only through git, when you refresh, fetch, pull or push. A commit, a push or a branch switch also runs your repository's own git hooks.
 
