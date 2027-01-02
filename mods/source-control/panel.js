@@ -33,6 +33,17 @@ function location() {
 }
 const keyOf = ({ cwd, on }) => JSON.stringify([cwd, on]);
 
+function messages() {
+  try { return new Map(JSON.parse(localStorage.getItem("messages") ?? "[]")); } catch { return new Map(); }
+}
+
+function keepMessage(place, text) {
+  const all = messages();
+  if (text.trim()) all.set(place, text);
+  else all.delete(place);
+  localStorage.setItem("messages", JSON.stringify([...all]));
+}
+
 export class Panel {
   init(cx) {
     this.id = `panel-${Math.random()}`;
@@ -41,6 +52,7 @@ export class Panel {
     this.clear();
     this.hot = null;
     this.message = "";
+    this.place = null;
     this.waiting = [];
     this.line = Promise.resolve();
     this.queued = this.loud = 0;
@@ -49,7 +61,7 @@ export class Panel {
     this.committing = false;
     this.handle = cx.focus_handle();
     this.input = InputState.new({ placeholder: "Commit message" });
-    this.input.on("change", (_e, cx) => { this.message = this.input.value(); cx.notify(); });
+    this.input.on("change", (_e, cx) => { this.message = this.input.value(); if (this.place) keepMessage(this.place, this.message); cx.notify(); });
     this.input.on("submit", (_e, cx) => this.commit(cx));
     this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
@@ -146,7 +158,13 @@ export class Panel {
         const moved = root !== this.root || at.on !== this.on, fresh = moved || out !== this.text, trees = {};
         const files = fresh ? await this.settle(cx, parsing(out)) : this.files;
         if (fresh) for (const name of GROUPS) trees[name] = await this.settle(cx, planting(files[name]));
-        if (moved) { this.message = ""; this.input.set_value(""); this.folded = new Set(); this.clear(); this.commits.reset(); }
+        const place = keyOf({ cwd: root, on: at.on });
+        if (moved) { this.folded = new Set(); this.clear(); this.commits.reset(); }
+        if (place !== this.place) {
+          this.place = place;
+          this.message = messages().get(place) ?? "";
+          this.input.set_value(this.message);
+        }
         this.root = root;
         this.on = at.on;
         this.merging = merging;
@@ -201,7 +219,7 @@ export class Panel {
   }
 
   commit(cx) {
-    const { root, on, message, files } = this, text = message.trim();
+    const { root, on, place, message, files } = this, text = message.trim();
     if (!root || this.locked || !(this.busy || this.merging || files.staged.length || files.changes.length)) return;
     if (!text) return this.input.focus();
     const all = !files.staged.length && !this.busy && !this.merging;
@@ -211,7 +229,8 @@ export class Panel {
       try {
         await this.act(cx, async () => {
           await git.commit(root, on, text, all);
-          if (this.root === root && this.message === message) { this.message = ""; this.input.set_value(""); }
+          if ((messages().get(place) ?? message) === message) keepMessage(place, "");
+          if (this.place === place && this.message === message) { this.message = ""; this.input.set_value(""); }
           git.changed(root, on);
         }, "Couldn't commit");
       } finally { this.committing = false; cx.notify(); }
