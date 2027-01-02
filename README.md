@@ -91,6 +91,61 @@ It lists what git knows in the repository of the focused pane, new files include
 
 To install it, copy `mods/find-file` to `~/.config/herdr-app/mods/find-file` and set `"cmd-p": "mod.open:find-file"` in `global` in `~/.config/herdr-app/keys.json`. That key opens Herdr's own picker until then; `mod.open:picker` still does. It needs no place in your layout.
 
+## Find Text
+
+A third mod, `mods/find-text`: a Search panel like the one in VS Code, beside Files and Changes. Press `cmd-shift-f`, type, and click a result to open the file with that text selected.
+
+- Match case (`Aa`), whole words (`ab`) and regular expressions (`.*`).
+- Results come as you type, with the found text highlighted, as a tree of folders or as a list of files. Folders and files fold, and each says how many results it has. The × that shows on a row under the pointer takes it off the list.
+- The `…` button adds "files to include" and "files to exclude": `src, *.js` counts at any depth, `./src` only at the top of the project.
+- Files that git ignores are left out. The funnel beside "files to exclude" adds them.
+- One click opens a result in the editor's preview tab, which the next one takes over. A double click keeps the file open.
+
+| Keys | Action |
+| --- | --- |
+| `cmd-shift-f` | Open Search |
+| `f4`, `shift-f4` | Next and previous result, from the panel or the editor |
+| `cmd-alt-c`, `cmd-alt-w`, `cmd-alt-r` | Match case, whole words, regular expression |
+| `tab`, `shift-tab` | Go through the fields, then to the list |
+| arrow keys, `enter` | Move through the list, fold, open |
+| `backspace` | Take the selected row off the list |
+
+It searches the repository of the focused pane. In a folder outside git, press Enter to search. At most 10,000 results are listed. A search can't go across lines, doesn't see unsaved text, and doesn't replace anything.
+
+It needs [ripgrep](https://github.com/BurntSushi/ripgrep) (`brew install ripgrep`), on another machine too when the project is there, and the `file-editor` mod from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools). It runs `rg`, `git`, `sh` and `test`, and doesn't use the network. herdr-powertools has a search panel of its own, `project-search`, which can replace too.
+
+To install it, copy `mods/find-text` to `~/.config/herdr-app/mods/find-text`, merge `keys.json`, and change two places in your layout file:
+
+1. In the `panel-body` stack, after the blocks for Files and Changes, add the panel:
+
+   ```json
+   { "id": "search", "type": "block", "content": { "mod": "find-text", "props": { "bare": true } } }
+   ```
+
+2. Put the `tabs` block in a row with the Search button, and move its `size` to the row:
+
+   ```json
+   {
+     "id": "top", "type": "row", "size": { "px": 46 }, "window_drag": true, "resizable": false,
+     "children": [
+       { "id": "tabs", "type": "block", "content": { "mod": "sheet-tabs" }, "window_drag": true },
+       { "id": "search-button", "type": "block", "size": { "px": 92 }, "content": { "mod": "find-text", "props": { "button": true } } }
+     ]
+   }
+   ```
+
+The button also listens for `cmd-shift-f`, so it's needed even if you only use the keyboard. It adds `search` to Herdr's own list of panels (`workspace.panels`), so that each space remembers whether Search was open.
+
+`patches/find-text.patch` connects the search buttons that `file-editor` and `file-explorer` already have, which otherwise look for `project-search`: the lens in the Files panel, "Find in folder" when you right-click a folder, and searching for the text selected in the editor.
+
+```
+patch -p1 -d ~/.config/herdr-app/mods < patches/find-text.patch
+```
+
+Then set `"cmd-shift-f": "file-editor.search-project"` in `mod:file-editor` and in `mod:file-editor > Input` in your `keys.json`. Updating those mods removes the patch, so apply it again afterwards.
+
+An agent can open a search too: `herdr-app do tab.new --mod find-text --props '{"query": "getRecords\\(", "options": {"regex": true}}'`.
+
 ## History and blame in the editor
 
 `patches/file-editor.patch` adds a ‹ button to the toolbar of the `file-editor` mod from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools), next to Wrap. It opens the Changes tab on the file's uncommitted changes, or on the last commit that touched it. From there ‹ and › go through the rest of its history, and "Open in the editor" goes back.
@@ -110,6 +165,8 @@ node --test mods/source-control/test/*.mjs
 herdr-app check mods/source-control
 node --test mods/find-file/test/*.mjs
 herdr-app check mods/find-file
+node --test mods/find-text/test/*.mjs
+herdr-app check mods/find-text
 ```
 
 [RECIPE.md](RECIPE.md) describes the design in enough detail to build the mod from scratch.
