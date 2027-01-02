@@ -1,0 +1,12 @@
+{
+  "mod:source-control": {
+    "ctrl-s": "source-control.save",
+    "ctrl-f": "source-control.find",
+    "f3": "source-control.find-next",
+    "shift-f3": "source-control.find-prev",
+    "ctrl-shift-b": "source-control.switch-branch"
+  },
+  "mod:source-control > Input": {
+    "ctrl-f": "source-control.find"
+  }
+}
