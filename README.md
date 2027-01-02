@@ -160,6 +160,16 @@ It also shows who last changed the line the cursor is on, at the right of the st
 
 Then merge `keys.json` again for `alt-shift-f6`, which does the same from the keyboard. The patch fits `file-editor` as it is in herdr-powertools since 1 January 2027 (commit `533d7a3`). Updating `file-editor` removes all this, so apply the patch again afterwards. If you applied an earlier version of the patch, undo that version with `patch -R` first. The patch changes files of herdr-powertools, which is under the Apache License 2.0.
 
+## Files follows the editor
+
+`patches/file-explorer.patch` makes the Files panel of herdr-powertools go to the file open in the editor each time the panel appears: it unfolds the folders around the file, scrolls to it and selects it. The keyboard stays where it was. While the panel is open it doesn't move on its own.
+
+```
+patch -p1 -d ~/.config/herdr-app/mods/file-explorer < patches/file-explorer.patch
+```
+
+It fits `file-explorer` as it is in herdr-powertools since 25 December 2026 (commit `7e4186c`), with or without `patches/find-text.patch`. Updating `file-explorer` removes it, so apply it again afterwards.
+
 ## Development
 
 ```

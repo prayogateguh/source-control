@@ -1,0 +1,34 @@
+--- a/main.js
++++ b/main.js
+@@ -344,2 +344,3 @@
+     this.anchor = null;
++    this.away = true;
+     this.refresh(cx);
+@@ -348,2 +349,3 @@
+     cx.timer.every(500, cx => {
++      if (!onScreen()) this.away = true;
+       const requested = !p?.overlay && shared("file-explorer.folder")?.request;
+@@ -1068,7 +1070,8 @@
+ 
+-  reveal(cx) {
++  reveal(cx, asked = true) {
+     const path = this.activeFile();
+-    if (!path) return notify({ title: "Cannot reveal this file", body: "The active editor file must be inside the folder shown in Files." });
++    if (!path) return asked && notify({ title: "Cannot reveal this file", body: "The active editor file must be inside the folder shown in Files." });
+     for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) this.folders.add(path.slice(0, i));
+-    this.handle.focus();
++    if (asked) this.handle.focus();
++    this.asked = asked;
+     this.cursor = this.scrollTo = path;
+@@ -1268,2 +1271,6 @@
+     const active = this.activeFile(), shown = this.shown(active);
++    if (active && this.away && onScreen()) {
++      this.away = false;
++      cx.spawn(async cx => { await cx.sleep(0); this.reveal(cx, false); });
++    }
+     const reveal = shared("file-explorer.reveal");
+@@ -1293,3 +1300,3 @@
+         this.scrollTo = null;
+-        cx.spawn(async cx => { await cx.sleep(0); notify({ title: "File is outside the visible tree", body: this.error || "The file is missing or the folder listing reached its limit." }); });
++        if (this.asked) cx.spawn(async cx => { await cx.sleep(0); notify({ title: "File is outside the visible tree", body: this.error || "The file is missing or the folder listing reached its limit." }); });
+       }
