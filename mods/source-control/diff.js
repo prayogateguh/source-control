@@ -1,6 +1,6 @@
 import { Background, PathBuilder, div, image } from "gpui-kit";
 import { Editor, EditorState, ScrollHandle, Scrollbar, h_flex, v_flex } from "gpui-base";
-import { checking, nextCommand, notify, props, readTextFile, settings, shared, theme, watchFolder, window, writeTextFile } from "herdr";
+import { checking, focused, nextCommand, notify, panes, props, readTextFile, settings, shared, theme, watchFolder, window, writeTextFile } from "herdr";
 import { Blame } from "./blame.js";
 import { askDiscard } from "./confirm.js";
 import { explain } from "./errors.js";
@@ -67,7 +67,7 @@ export class Diff {
     git.installed("file-editor").then((yes) => { this.editor = yes; });
     this.follow(cx);
     this.ask(cx);
-    cx.timer.every(150, (cx) => { this.recolor(cx); this.chase(cx); this.keepUp(cx); this.rest(cx); this.point(cx); this.take(cx); });
+    cx.timer.every(150, (cx) => { this.arrive(); this.recolor(cx); this.chase(cx); this.keepUp(cx); this.rest(cx); this.point(cx); this.take(cx); });
     cx.timer.every(2000, (cx) => { if (window()?.active !== false) this.recheck(cx); });
     cx.spawn(async (cx) => {
       for (;;) {
@@ -569,6 +569,13 @@ export class Diff {
     of.state.set_selected_range(range);
     of.state.focus();
     return true;
+  }
+
+  arrive() {
+    const here = focused(), pane = here?.pane;
+    if (!pane || pane === this.pane) return;
+    this.pane = pane;
+    if (here.space === this.space && !this.finder.typing && panes().some((p) => p.pane === pane && p.mod === MOD)) this.back();
   }
 
   back() {
