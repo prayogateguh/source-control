@@ -59,6 +59,8 @@ They work while the panel or the diff has the keyboard. Switching branch, both r
 ## Good to know
 
 - **With nothing staged, Commit takes every change**, new files included. The button says how many files it will commit.
+- With anything staged, a commit takes only that, even when you press Commit right after staging.
+- A commit message is kept per repository until you commit it, also across a restart.
 - Reverting one change saves the file at once, unless it already had unsaved edits.
 - Switching branches keeps your uncommitted changes. If they would be overwritten, git refuses, and the mod says how many files are in the way.
 - In the diff, blame is written after the line. When the line leaves no room for it, it's in the header.

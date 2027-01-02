@@ -9,7 +9,7 @@ Click a changed file and it opens as a side-by-side diff you can type in. The Ch
 **The panel**, for a narrow column (about 300 to 380 px):
 
 - A header, 32 px when `bare` and 42 px otherwise: "Changes", a branch button on the right (branch icon, name, chevron; "No branch" when none is checked out), a cloud button with an up arrow while the branch isn't on the remote yet, the commits to pull and push ("10↓ 0↑", hidden when both are 0), and a refresh button.
-- A commit message field, 32 px high, and under it a full-width button, 30 px high. Its label says what it will do: "Commit 3 staged" when anything is staged, "Commit all 5" when nothing is.
+- A commit message field, 32 px high, and under it a full-width button, 30 px high. Its label says what it will do: "Commit 3 staged" when anything is staged, "Commit all 5" when nothing is, "Commit merge" when a merge is open with nothing staged, and "Committing…" until the list shows the result. Without a message it is dimmed, and a click puts the cursor in the field.
 - The list, in 26 px rows: "Conflicts", "Staged changes" and "Changes", each with a count. A group with no files isn't shown. Files sit in a tree, and folders with a single child share one row (`src/main/classes`).
 - A file row has a colored file icon, the name and a status letter: M, A, D, U for a new file, `!` for a conflict. A deleted file's name is struck through.
 
@@ -42,7 +42,9 @@ Agent statuses (working, blocked, done, idle) aren't shown. The panel follows th
 - **Revert a change:** puts the old lines back, and saves at once unless the file already had unsaved edits.
 - **Stage a change:** stages only that change. In a staged file's diff the button is a minus and unstages it.
 - **Discard:** asks first. Enter confirms, Escape cancels. A notification then offers undo for 12 seconds; the palette entry "Source Control: Undo Discard" works after that. New files go to the Trash.
-- **Commit:** takes the staged files only. With nothing staged it takes every change, new files included.
+- **Commit:** takes the staged files only. With nothing staged it takes every change, new files included. Git is asked what is staged at that moment, not the list on screen. The message is kept per repository until it is committed.
+- **Staging while something else runs** waits its turn: stage, unstage and commit run one after another, in the order of the clicks. Staging doesn't dim the Commit button.
+- **A staged file's diff after the commit** says "Nothing staged" and has no unstage button.
 - **Click a commit:** shows or hides its files. Click one of them for a read-only diff against the commit's first parent; the header says "Modified in d9e3d7c".
 - **Previous and next revision** (a left and a right chevron) walk one file through: its changes, its staged version, then each commit that touched it, newest first. They follow renames, are dimmed when there is nothing further, and their tooltips name the commit they lead to. Unsaved edits are kept.
 - **Blame:** the line the cursor is on, on either side, is followed by "Teguh, 5 years ago • Update config" in the dim color, 120 ms after the cursor stops. It comes from `git blame --porcelain -L` for that line alone, on the text as it is in the diff: unsaved edits are piped in with `--contents -`, and say "Not committed yet". With less room than 20 font sizes it leaves out the subject; with less than 8 it goes to the header. It never covers code. A hover card shows the author, the time, the subject, up to 6 lines of that change around the line, with the line marked, and buttons: copy the hash, open the file in that commit, open the commit on the web. The card opens upward in the lower half of the view.
@@ -128,6 +130,8 @@ The minimap is made of read-only `Editor`s of 400 rows at font size 1.8, the tex
 - Measure the longest line while loading, in slices. In `render` it takes too long for a file of a few MB.
 - Work out the changed words only for the rows near the ones on screen, or a large diff is interrupted.
 - "Changes" compares the index with the file, and "Staged changes" compares HEAD with the index. Comparing HEAD with the file shows wrong changes for half-staged files.
+- After a git command, read the status again before you let the next one start. Otherwise a commit right after staging still sees an empty staged list, and "commit everything" takes files nobody picked.
+- `git --literal-pathspecs` also reaches the hooks that git starts, where patterns like `*.js` then find nothing. Use it only for commands that get paths, not for commit, switch, pull or push.
 - Push with an explicit branch and target, so a `push.default` setting can't send more than the dialog says.
 - Remote addresses can hold a password. Build web links from the host and path only.
 - Keep CRLF line endings when saving and when staging one change.
@@ -162,7 +166,8 @@ Built and tried on Herdr 0.1.21 for macOS.
 - Discarding a folder with changed and new files leaves everything outside it alone, also a folder whose name starts the same, and undoing it gives back the same bytes.
 - Editing a file elsewhere while it has unsaved edits brings up the bar, and saving doesn't overwrite it.
 - A CRLF file is still CRLF after an edit and a save.
-- With something staged, a commit contains only that.
+- With something staged, a commit contains only that, also when Commit is pressed right after the stage button.
+- A message typed in one repository is still there after looking at another one.
 - Opening a commit lists the same files as `git show --name-status`, the first commit of a repository too.
 - Switching to a branch that would overwrite an uncommitted change says how many files are in the way and leaves the branch and the file as they were.
 - Choosing a branch that is only on the remote creates a local one that tracks it.
