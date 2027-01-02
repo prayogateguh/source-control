@@ -1,7 +1,7 @@
 import { div, image } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, exec, focused, nextCommand, notify, panes, props, shared, spaces, theme, watchFolder, window } from "herdr";
-import { pickBranch } from "./branches.js";
+import { panels, pickBranch, switchFailed } from "./branches.js";
 import { Commits } from "./commits.js";
 import { askDiscard } from "./confirm.js";
 import { explain } from "./errors.js";
@@ -66,6 +66,7 @@ export class Panel {
     this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     if (checking()) return;
+    panels.add(this);
     git.installed("file-editor").then((yes) => { this.editor = yes; });
     this.refresh(cx);
     cx.timer.every(500, (cx) => {
@@ -81,6 +82,10 @@ export class Panel {
         if (command === "switch-branch" && this.root && !this.locked) pickBranch(this.id, this.root, this.on, "dialog");
       }
     });
+  }
+
+  close() {
+    panels.delete(this);
   }
 
   watch(root, on, cx) {
@@ -316,7 +321,7 @@ export class Panel {
     const b = shared(`${MOD}.switch`);
     if (b && b.owner === this.id && b.at !== this.switched) {
       this.switched = b.at;
-      cx.spawn(async (cx) => { await cx.sleep(0); await this.act(cx, async () => { await git.switchTo(b); git.changed(b.root, b.on); }, `Couldn't ${b.create ? "create" : "switch to"} “${b.name}”`); });
+      cx.spawn(async (cx) => { await cx.sleep(0); await this.act(cx, async () => { await git.switchTo(b); git.changed(b.root, b.on); }, switchFailed(b)); });
     }
     const p = shared(`${MOD}.push`);
     if (p && p.owner === this.id && p.at !== this.pushed) {

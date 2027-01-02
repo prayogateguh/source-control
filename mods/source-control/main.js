@@ -12,6 +12,10 @@ export default class SourceControl extends View {
     this.view.init(cx);
   }
 
+  close() {
+    this.view.close?.();
+  }
+
   render(cx) {
     return this.view.render(cx);
   }

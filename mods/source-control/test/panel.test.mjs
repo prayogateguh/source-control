@@ -13,8 +13,8 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 globalThis.localStorage = { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)) };
 globalThis.herdrStub = {
   appHome: () => top, panes: () => [], run() {}, spaces: () => [{ id: "s", active: true, tabs: [], folder: world.cwd, machine: null }], readTextFile: async () => null,
-  window: () => ({ platform: "macos", active: world.active, visible: true }), notify: (n) => notes.push(n), checking: () => false, props: () => ({ bare: true }), settings: () => ({ zoom: 1 }),
-  theme: () => new Proxy({}, { get: () => "#000000" }), focused: () => ({ pane: "p", tab: "t", cwd: world.cwd, terminal: "x" }), nextCommand: () => new Promise(() => {}), openOverlay() {}, closeOverlay() {},
+  window: () => ({ platform: "macos", active: world.active, visible: true }), notify: (n) => notes.push(n), checking: () => false, props: () => world.props ?? { bare: true }, settings: () => ({ zoom: 1 }),
+  theme: () => new Proxy({}, { get: () => "#000000" }), focused: () => ({ pane: "p", tab: "t", cwd: world.cwd, terminal: "x" }), nextCommand: () => new Promise(() => {}), openOverlay() {}, closeOverlay: (id) => world.closed.push(id),
   watchFolder: () => Object.assign(new Promise(() => {}), { cancel() {} }),
   shared: (key) => state.get(key), setShared: (key, value) => state.set(key, JSON.parse(JSON.stringify(value))),
   async exec(command, args, { cwd } = {}) {
@@ -59,6 +59,7 @@ registerHooks({
   load: (url, context, next) => (url.startsWith("stub:") ? { format: "module", source: source(url === "stub:herdr" ? "herdrStub" : "kitStub"), shortCircuit: true } : next(url, context)),
 });
 const { Panel } = await import("../panel.js");
+const { Branches } = await import("../branches.js");
 const git = await import("../git.js");
 
 async function until(ok) {
@@ -92,15 +93,16 @@ function start() {
   };
   panel.init(cx);
   const timer = setInterval(() => ticks.forEach((act) => act(cx)), 50);
-  panels.push(() => clearInterval(timer));
+  const stop = () => { clearInterval(timer); panel.close(); };
+  panels.push(stop);
   const settle = () => until(() => !panel.loading && !panel.busy && !panel.committing && panel.text !== null);
-  return { panel, cx, settle, press: () => find(panel.render(cx), "sc-commit").handlers.on_click({}, cx), stage: (...paths) => panel.move(paths.map((path) => ({ path })), true, cx) };
+  return { panel, cx, settle, stop, press: () => find(panel.render(cx), "sc-commit").handlers.on_click({}, cx), stage: (...paths) => panel.move(paths.map((path) => ({ path })), true, cx) };
 }
 
 async function opened(name) {
   const r = repo(name);
   for (const path of FILES) r.edit(path, "new\n");
-  Object.assign(world, { cwd: r.dir, active: true, broken: false });
+  Object.assign(world, { cwd: r.dir, active: true, broken: false, props: null, closed: [] });
   for (const some of [state, store]) some.clear();
   notes.length = 0;
   const p = start();
@@ -231,4 +233,53 @@ test("a file counts as staged only while git has something staged for it", async
   assert.deepEqual([await git.nothingStaged(r.dir, null, "a.txt"), await git.nothingStaged(r.dir, null, "b.txt")], [false, true]);
   r.run("commit", "-qm", "done");
   assert.equal(await git.nothingStaged(r.dir, null, "a.txt"), true);
+});
+
+async function picker(p, branches) {
+  world.props = { overlay: "o", branches: { root: p.r.dir, on: null, ...branches } };
+  const view = new Branches();
+  view.init(p.cx);
+  await until(() => view.all);
+  return view;
+}
+
+test("a branch picked outside the panel is switched by the panel, after the commit that is running", async () => {
+  const p = await opened("handed"), { panel, cx, press, settle, r } = p;
+  r.run("branch", "other"); r.hook("sleep 0.3");
+  panel.input.type("on main", cx);
+  press();
+  const view = await picker(p);
+  view.pick(view.all.find((b) => b.name === "other"), cx);
+  assert.deepEqual(world.closed, ["o"]);
+  await until(() => panel.branch === "other"); await settle();
+  assert.deepEqual([r.run("log", "-1", "--format=%s", "main"), r.run("log", "-1", "--format=%s", "other"), notes.length], ["on main", "first", 0]);
+});
+
+test("with no panel running the picker switches by itself and then closes", async () => {
+  const p = await opened("alone"), { cx, stop, r } = p;
+  r.run("branch", "other"); stop();
+  const view = await picker(p);
+  view.pick(view.all.find((b) => b.name === "other"), cx);
+  view.pick(view.all.find((b) => b.name === "main"), cx);
+  assert.match(words(view.render()), /Switching to “other”…/);
+  assert.deepEqual(world.closed, []);
+  await until(() => world.closed.length);
+  assert.deepEqual([r.run("branch", "--show-current"), state.get("source-control.changed").root, notes.length], ["other", r.dir, 0]);
+});
+
+test("with no panel running the picker makes a branch, and says why it couldn't switch", async () => {
+  const p = await opened("told"), { cx, stop, r } = p;
+  stop();
+  r.run("switch", "-qc", "other"); r.run("commit", "-qam", "second"); r.run("switch", "-q", "main");
+  r.edit("a.txt", "mine\n");
+  let view = await picker(p);
+  view.pick(view.all.find((b) => b.name === "other"), cx);
+  await until(() => world.closed.length);
+  assert.deepEqual([r.run("branch", "--show-current"), notes.length, notes[0].title], ["main", 1, "Couldn't switch to “other”"]);
+  assert.match(notes[0].body, /a\.txt/);
+  view = await picker(p);
+  view.input.set_value("fresh");
+  view.pick(view.choices(view.found()).at(-1), cx);
+  await until(() => world.closed.length === 2);
+  assert.equal(r.run("branch", "--show-current"), "fresh");
 });
