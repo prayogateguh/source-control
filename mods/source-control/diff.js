@@ -127,7 +127,7 @@ export class Diff {
     const entry = await git.indexEntry(root, on, path).catch(() => null);
     const left = doc.untracked ? null : await git.show(root, on, group === "staged" ? `HEAD:${path}` : group === "conflicts" ? `:2:${path}` : `:${path}`);
     const right = group === "staged" ? await git.show(root, on, `:${path}`) : null;
-    if (group === "staged") return { entry, left, right };
+    if (group === "staged") return { entry, left, right, over: await git.nothingStaged(root, on, path) };
     const { text, large } = await git.readFile(root, on, path);
     return { entry, left, right: text, large };
   }
@@ -152,12 +152,13 @@ export class Diff {
     doc.loading = true;
     cx.spawn(async (cx) => {
       try {
-        const { entry, left, right, large } = await this.sides(doc);
+        const { entry, left, right, large, over } = await this.sides(doc);
         if (this.doc !== doc) return;
         if (left?.includes("\0") || right?.includes("\0")) { doc.blocked = BINARY; return; }
         if (left === null && right === null && !doc.dirty) { doc.blocked = "This file isn't here any more"; return; }
         const same = doc.ready && !doc.blocked && left === doc.leftRaw && right === doc.disk;
         doc.entry = entry;
+        doc.over = Boolean(over);
         if (same) { doc.missed = null; return; }
         const indent = indentOf(right || left || ""), columns = Math.max(await this.gauge(cx, left, indent.tab_size), await this.gauge(cx, right, indent.tab_size));
         if (this.doc !== doc) return;
@@ -931,7 +932,7 @@ export class Diff {
       .child(image(fileIcon(doc.path)).size(15).flex_none())
       .child(div().id("sc-title").flex_none().max_w(340).truncate().font_medium().tooltip(path).child(name))
       .when(Boolean(doc.dirty), (e) => e.child(div().id("sc-dirty").size(8).flex_none().rounded(4).bg(t.foreground).tooltip("Not saved yet (⌘S)")))
-      .child(div().flex_none().text_size(11.5).text_color(statusColor(t, doc.status)).child(staged ? "Staged" : doc.group === "commit" ? `${statusWord[doc.status] ?? "Changed"} in ${doc.short}` : statusWord[doc.status] ?? ""))
+      .child(div().flex_none().text_size(11.5).text_color(doc.over ? t.dim : statusColor(t, doc.status)).child(staged ? (doc.over ? "Nothing staged" : "Staged") : doc.group === "commit" ? `${statusWord[doc.status] ?? "Changed"} in ${doc.short}` : statusWord[doc.status] ?? ""))
       .when(Boolean(doc.large), (e) => e.child(div().flex_none().text_size(11.5).text_color(t.muted).child(doc.readonly)))
       .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(dir))
       .when(crowded, (e) => e.child(div().flex_none().max_w(240).min_w(0).text_size(11.5).child(this.blameLabel("sc-blame-top", t, { short: true, anchor: "top_right" }))))
@@ -943,7 +944,7 @@ export class Diff {
       .child(iconButton("sc-columns", "columns", this.beside ? "Hide the old version" : "Show the old version", t, (cx) => { this.beside = !this.beside; cx.notify(); }))
       .when(Boolean(this.editor) && doc.disk !== null, (e) => e.child(iconButton("sc-edit", "open", doc.group === "commit" ? "Open the file as it is now" : "Open in the editor", t, (cx) => git.openIfThere(cx, doc.root, doc.on, doc.path))))
       .when(doc.group === "changes", (e) => e.child(iconButton("sc-discard", "discard", doc.untracked ? "Delete this new file" : "Discard all changes in this file", t, () => askDiscard(this.id, doc.root, doc.on, [{ path: doc.path, untracked: doc.untracked }]), { enabled: blocks > 0 || doc.untracked })))
-      .when(doc.group !== "commit", (e) => e.child(iconButton("sc-stage", staged ? "minus" : "plus", staged ? "Unstage this file" : "Stage this file", t, (cx) => this.stageFile(cx))))
+      .when(doc.group !== "commit" && !doc.over, (e) => e.child(iconButton("sc-stage", staged ? "minus" : "plus", staged ? "Unstage this file" : "Stage this file", t, (cx) => this.stageFile(cx))))
       .when(!doc.readonly && Boolean(doc.ready), (e) => e.child(iconButton("sc-save", "check", "Save (⌘S)", t, (cx) => this.save(cx), { enabled: Boolean(doc.dirty) })));
   }
 

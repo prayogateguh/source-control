@@ -65,6 +65,8 @@ export async function commit(root, on, text, all) {
   await plain(root, on, ["commit", "-m", text]);
 }
 
+export const nothingStaged = async (root, on, path) => (await read(root, on, ["diff", "--cached", "--quiet", "--", path])).code === 0;
+
 const KEEP = `nl='
 '; cr=$(printf '\\r')
 odd() { case "$1" in \\"*|*"$nl"*|*"$cr") return 0 ;; esac; return 1; }
