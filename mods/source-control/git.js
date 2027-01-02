@@ -21,7 +21,8 @@ export async function must(result) {
   return r.stdout;
 }
 
-const write = (root, on, args) => must(exec("git", ["--literal-pathspecs", ...args], { cwd: root, on, timeout: SLOW }));
+const plain = (root, on, args) => must(exec("git", args, { cwd: root, on, timeout: SLOW }));
+const write = (root, on, args) => plain(root, on, ["--literal-pathspecs", ...args]);
 const script = (root, on, text, args) => must(exec("sh", ["-c", text, MOD, ...args], { cwd: root, on, timeout: SLOW }));
 
 async function batches(items, act, sizeOf) {
@@ -60,8 +61,8 @@ export async function unstage(root, on, paths) {
 }
 
 export async function commit(root, on, text, all) {
-  if (all) await write(root, on, ["add", "-A"]);
-  await write(root, on, ["commit", "-m", text]);
+  if (all) await plain(root, on, ["add", "-A"]);
+  await plain(root, on, ["commit", "-m", text]);
 }
 
 const KEEP = `nl='
@@ -203,11 +204,11 @@ export async function openLatest({ path, on }) {
 }
 
 export const branches = async (root, on) => parseBranches(await must(read(root, on, ["for-each-ref", "--sort=-committerdate", BRANCHES_FORMAT, "refs/heads", "refs/remotes"])));
-export const switchTo = ({ root, on, name, remote, create }) => write(root, on, ["switch", ...(create ? ["--no-track", "-c"] : remote ? ["--track"] : ["--no-guess"]), name]);
+export const switchTo = ({ root, on, name, remote, create }) => plain(root, on, ["switch", ...(create ? ["--no-track", "-c"] : remote ? ["--track"] : ["--no-guess"]), name]);
 
-export const fetchFrom = (root, on, remote) => write(root, on, ["fetch", remote]);
-export const pull = (root, on) => write(root, on, ["pull", "--ff-only"]);
-export const push = ({ root, on, branch, remote, ref, publish }) => write(root, on, ["push", ...(publish ? ["--set-upstream"] : []), remote, `refs/heads/${branch}:${ref}`]);
+export const fetchFrom = (root, on, remote) => plain(root, on, ["fetch", remote]);
+export const pull = (root, on) => plain(root, on, ["pull", "--ff-only"]);
+export const push = ({ root, on, branch, remote, ref, publish }) => plain(root, on, ["push", ...(publish ? ["--set-upstream"] : []), remote, `refs/heads/${branch}:${ref}`]);
 
 export async function indexEntry(root, on, path) {
   const out = await must(read(root, on, ["ls-files", "-s", "-z", "--", path]));
