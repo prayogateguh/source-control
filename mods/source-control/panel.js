@@ -9,10 +9,11 @@ import * as git from "./git.js";
 import { LongList } from "./longlist.js";
 import { ROW, joined } from "./rows.js";
 import { filesIn, listing, parsing, planting } from "./status.js";
+import { settle } from "./steps.js";
 import { fileIcon, glyph, iconButton, statusColor, statusWord } from "./ui.js";
 
 const { MOD } = git;
-const POLL = 10000, SLICE = 6, GROUPS = ["conflicts", "staged", "changes"];
+const POLL = 10000, GROUPS = ["conflicts", "staged", "changes"];
 const held = new Map();
 const NONE = { conflicts: [], staged: [], changes: [], limited: null };
 
@@ -114,22 +115,11 @@ export class Panel {
     this.turn = null;
   }
 
-  async settle(cx, steps) {
-    for (;;) {
-      const until = Date.now() + SLICE;
-      do {
-        const step = steps.next();
-        if (step.done) return step.value;
-      } while (Date.now() < until);
-      await cx.sleep(0);
-    }
-  }
-
   async arrange(cx) {
     const turn = this.turn = {}, { trees, folded } = this, rows = {};
     if (!trees) return;
     for (const name of GROUPS) {
-      rows[name] = await this.settle(cx, listing(trees[name], folded, name));
+      rows[name] = await settle(cx, listing(trees[name], folded, name));
       if (this.turn !== turn) return;
     }
     this.rows = rows;
@@ -161,8 +151,8 @@ export class Panel {
         const out = await git.must(git.read(root, at.on, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]));
         const [branch, merging] = await Promise.all([git.read(root, at.on, ["branch", "--show-current"]), git.merging(root, at.on)]);
         const moved = root !== this.root || at.on !== this.on, fresh = moved || out !== this.text, trees = {};
-        const files = fresh ? await this.settle(cx, parsing(out)) : this.files;
-        if (fresh) for (const name of GROUPS) trees[name] = await this.settle(cx, planting(files[name]));
+        const files = fresh ? await settle(cx, parsing(out)) : this.files;
+        if (fresh) for (const name of GROUPS) trees[name] = await settle(cx, planting(files[name]));
         const place = keyOf({ cwd: root, on: at.on });
         if (moved) { this.folded = new Set(); this.clear(); this.commits.reset(); }
         if (place !== this.place) {
