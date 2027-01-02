@@ -85,7 +85,7 @@ A second mod in this repository, `mods/find-file`: press `cmd-p`, type part of a
 - Paste a path, whole or from the project's folder. A folder's path lists the files in it.
 - End with `:12` or `:12:5` to go to that line and column.
 - Files you opened lately come first.
-- The file you open is selected in the Files panel too, if that panel is on screen. If it isn't, it stays closed. This needs the `file-explorer` mod from herdr-powertools. With [its patch](#files-follows-the-editor), Files goes to the open file when you show it later. A file outside the folder that the panel shows can't be selected there.
+- The file you open is selected in the Files panel too, if that panel is on screen. If it isn't, it stays closed. This needs the `file-explorer` mod from herdr-powertools. With [its patch](#files-panel-branch-and-open-file), Files goes to the open file when you show it later. A file outside the folder that the panel shows can't be selected there.
 - Type a tab's, space's or agent's name to go to that tab. Tabs are listed above files, and spaces that need you come first. `ctrl-d` closes the selected tab.
 - New tab and New space are in the list, with one New space for each connected machine.
 
@@ -160,15 +160,18 @@ It also shows who last changed the line the cursor is on, at the right of the st
 
 Then merge `keys.json` again for `alt-shift-f6`, which does the same from the keyboard. The patch fits `file-editor` as it is in herdr-powertools since 1 January 2027 (commit `533d7a3`). Updating `file-editor` removes all this, so apply the patch again afterwards. If you applied an earlier version of the patch, undo that version with `patch -R` first. The patch changes files of herdr-powertools, which is under the Apache License 2.0.
 
-## Files follows the editor
+## Files panel: branch and open file
 
-`patches/file-explorer.patch` makes the Files panel of herdr-powertools go to the file open in the editor each time the panel appears: it unfolds the folders around the file, scrolls to it and selects it. The keyboard stays where it was. While the panel is open it doesn't move on its own.
+`patches/file-explorer.patch` changes the Files panel of herdr-powertools in two ways:
+
+- Its header shows the branch instead of the folder's name. Click it to switch to another branch or make a new one, with the same list as in Changes. Outside a git repository the folder's name stays. This needs `source-control` from this repository.
+- It goes to the file open in the editor each time the panel appears: it unfolds the folders around the file, scrolls to it and selects it. The keyboard stays where it was. While the panel is open it doesn't move on its own.
 
 ```
 patch -p1 -d ~/.config/herdr-app/mods/file-explorer < patches/file-explorer.patch
 ```
 
-It fits `file-explorer` as it is in herdr-powertools since 25 December 2026 (commit `7e4186c`), with or without `patches/find-text.patch`. Updating `file-explorer` removes it, so apply it again afterwards.
+It fits `file-explorer` as it is in herdr-powertools since 25 December 2026 (commit `7e4186c`), with or without `patches/find-text.patch`. Updating `file-explorer` removes it, so apply it again afterwards. If you applied an earlier version of the patch, undo that version with `patch -R` first.
 
 ## Development
 

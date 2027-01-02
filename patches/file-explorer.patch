@@ -1,14 +1,37 @@
 --- a/main.js
 +++ b/main.js
+@@ -34,3 +34,3 @@
+ 
+-const MOD = "file-explorer";
++const MOD = "file-explorer", BRANCHES = "source-control";
+ // The mod that shows a file, one pane a tab, and what it reads in shared state (its header).
 @@ -344,2 +344,3 @@
      this.anchor = null;
 +    this.away = true;
      this.refresh(cx);
-@@ -348,2 +349,3 @@
+@@ -347,3 +348,10 @@
+     if (checking()) return;
++    this.changed = shared(`${BRANCHES}.changed`)?.at;
      cx.timer.every(500, cx => {
++      const changed = shared(`${BRANCHES}.changed`)?.at;
 +      if (!onScreen()) this.away = true;
++      else if (changed !== this.changed) {
++        this.changed = changed;
++        this.refresh(cx, true);
++      }
        const requested = !p?.overlay && shared("file-explorer.folder")?.request;
-@@ -1068,7 +1070,8 @@
+@@ -482,2 +490,3 @@
+       this.inIgnored = false; this.top = null; this.drag = null; this.over = null;
++      this.branch = undefined;
+       // What undo takes back, and what was selected, are of the folder that was shown.
+@@ -522,3 +531,6 @@
+         const root = await gitRoot(cwd, on);
++        const head = root ? await exec("git", ["branch", "--show-current"], { cwd: root, on }).catch(() => null) : null;
+         if (!this.current(context)) return;
++        this.branch = root ? { root, name: head?.stdout?.trim() ?? "" } : null;
++        cx.notify();
+         const repos = new Map();
+@@ -1068,7 +1080,8 @@
  
 -  reveal(cx) {
 +  reveal(cx, asked = true) {
@@ -20,15 +43,33 @@
 +    if (asked) this.handle.focus();
 +    this.asked = asked;
      this.cursor = this.scrollTo = path;
-@@ -1268,2 +1271,6 @@
+@@ -1253,2 +1266,11 @@
+ 
++  branchButton(t, press) {
++    const { root, name } = this.branch, hover = s => s.bg(t.hover).text_color(t.foreground);
++    const pick = () => openOverlay({ mod: BRANCHES, kind: "popup", width: 340, props: { branches: { root, on: this.on } } });
++    const icon = (file, size) => svg(`mods/${BRANCHES}/icons/ui/${file}.svg`).size(size).flex_none().text_color(t.dim);
++    return C.control(t, "files-branch", pick, { tip: `${name || "No branch checked out"}\nClick to switch branch`, name: `Branch ${name || "none"}`, hover, press })
++      .flex_shrink_1().min_w(0).h(22).px(5).gap(5).rounded(5).text_size(12.5).text_color(t.muted)
++      .child(icon("branch", 12)).child(div().min_w(0).truncate().child(name || "No branch")).child(icon("chevron-down", 11));
++  }
++
+   render(cx) {
+@@ -1268,2 +1290,6 @@
      const active = this.activeFile(), shown = this.shown(active);
 +    if (active && this.away && onScreen()) {
 +      this.away = false;
 +      cx.spawn(async cx => { await cx.sleep(0); this.reveal(cx, false); });
 +    }
      const reveal = shared("file-explorer.reveal");
-@@ -1293,3 +1300,3 @@
+@@ -1293,3 +1319,3 @@
          this.scrollTo = null;
 -        cx.spawn(async cx => { await cx.sleep(0); notify({ title: "File is outside the visible tree", body: this.error || "The file is missing or the folder listing reached its limit." }); });
 +        if (this.asked) cx.spawn(async cx => { await cx.sleep(0); notify({ title: "File is outside the visible tree", body: this.error || "The file is missing or the folder listing reached its limit." }); });
        }
+@@ -1320,3 +1346,4 @@
+         .child((bare ? div().font_medium() : div().font_semibold()).child("Files"))
+-        .child(div().flex_1().min_w(0).truncate().text_right().px(6).text_size(bare ? 12.5 : 12).text_color(t.dim).child(this.root?.split(/[\\/]/).pop() ?? ""))
++        .when(Boolean(this.branch), el => el.child(h_flex().flex_1().min_w(0).justify_end().child(this.branchButton(t, press))))
++        .when(!this.branch, el => el.child(div().flex_1().min_w(0).truncate().text_right().px(6).text_size(bare ? 12.5 : 12).text_color(t.dim).child(this.branch === undefined && this.loading ? "" : this.root?.split(/[\\/]/).pop() ?? "")))
+         .when(Boolean(active), el => el.child(C.icon(t, "files-reveal", "mods/file-explorer/reveal.svg", "Reveal active file in Files", cx => this.reveal(cx), { press })))
