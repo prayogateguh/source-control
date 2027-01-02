@@ -7,7 +7,7 @@ const ICONS = {
 };
 
 export const fileIcon = (path) => `mods/find-text/icons/${ICONS[path.slice(path.lastIndexOf(".") + 1).toLowerCase()] ?? "file"}.svg`;
-export const glyph = (name) => svg(`mods/find-text/${name}.svg`);
+export const glyph = (name) => svg(`mods/find-text/icons/ui/${name}.svg`);
 
 function button(id, tip, t, act, enabled) {
   return div().id(id).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).size(22).flex_none().flex().items_center().justify_center().rounded(5).tooltip(tip)
