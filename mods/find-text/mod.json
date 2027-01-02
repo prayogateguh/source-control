@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "title": "Find Text",
+  "palette": [
+    {
+      "title": "Search in Files",
+      "command": "find-text.open",
+      "group": "Files",
+      "words": "find text regex grep project"
+    }
+  ]
+}
