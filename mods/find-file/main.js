@@ -188,7 +188,7 @@ export default class FindFile extends View {
         .child(div().id("ff-esc").px(6).py(2).rounded(5).text_size(11).text_color(t.dim).cursor_pointer()
           .hover((s) => s.bg(t.hover).text_color(t.foreground)).on_click(() => closeOverlay(props()?.overlay)).child("Esc")))
       .child(h_flex().h(36).flex_none().px(10).gap(8).items_center().rounded(9).border_1().border_color(t.accent).bg(t.background)
-        .child(svg("mods/find-file/search.svg").size(15).flex_none().text_color(t.dim))
+        .child(svg("mods/find-file/icons/ui/search.svg").size(15).flex_none().text_color(t.dim))
         .child(Input.new(this.input).flex_1().h_full().text_size(12.8).text_color(t.foreground)))
       .when(this.rows.length > 0, (el) => el.child(div().flex_none().h(Math.min(TALL, this.rows.length * ROW)).relative()
         .child(v_flex().id("ff-list").absolute().inset_0().overflow_y_scroll().track_scroll(this.scroll).children(this.rows.map((row, i) => this.row(row, i, t))))
