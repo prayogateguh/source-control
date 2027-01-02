@@ -8,7 +8,7 @@ const ICONS = {
 const extension = (path) => path.slice(path.lastIndexOf(".") + 1).toLowerCase();
 
 export const fileIcon = (path) => `mods/source-control/icons/${ICONS[extension(path)] ?? "file"}.svg`;
-export const glyph = (name) => svg(`mods/source-control/${name}.svg`);
+export const glyph = (name) => svg(`mods/source-control/icons/ui/${name}.svg`);
 
 const LANGUAGES = {
   cls: "java", trigger: "java", apex: "java", ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", cjs: "js", toml: "yaml", yml: "yaml",

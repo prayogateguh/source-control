@@ -79,7 +79,7 @@ export class Blame {
 function action(id, icon, label, tip, t, act) {
   return h_flex().id(id).h(22).px(5).gap(5).items_center().rounded(5).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(tip).text_color(t.accent)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
-    .child(svg(`mods/source-control/${icon}.svg`).size(13).flex_none().text_color(t.accent)).when(Boolean(label), (e) => e.child(label));
+    .child(svg(`mods/source-control/icons/ui/${icon}.svg`).size(13).flex_none().text_color(t.accent)).when(Boolean(label), (e) => e.child(label));
 }
 
 function card(id, t, found, open) {

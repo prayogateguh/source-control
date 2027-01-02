@@ -102,7 +102,7 @@ To show it, put the panel where the built-in `changes` mod is in the layout: `{ 
 
 **Optional:** "Open in the editor" shows only when the `file-editor` mod from [herdr-powertools](https://github.com/stefanoginella/herdr-powertools) is installed.
 
-**Art:** small line icons in the mod folder, and file icons from Material Icon Theme (MIT, license in `icons/`).
+**Art:** small line icons in `icons/ui/`, and file icons from Material Icon Theme (MIT, license in `icons/`).
 
 How the diff is drawn: the native `Editor` is transparent, so the bands and hatches sit behind live text. Gaps can't be drawn inside an editor, so the right side is several editors stacked, split only where more lines were removed than added. All of them have their full height inside one shared scroll area, which keeps the sides in step. Sideways, each editor is as wide as the longest line of either side, inside a scroll area per side, and both areas track one `ScrollHandle`. The changed words are bands too: the line's text drawn again in a clear color behind the editor, with a background on the changed parts, so they fit any font.
 

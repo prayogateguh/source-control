@@ -80,7 +80,7 @@
      const k = side.k, out = [];
      // A button's command is for its own side, which the keyboard may not be on yet.
      const does = name => cx => { this.enter(side); this.command(name, cx); };
-+    if (this.sourceThere && (d?.of ?? d)?.path) out.push(this.button(t, `fe-earlier-${k}`, svg(`mods/${SOURCE}/chevron-left.svg`).size(14).text_color(t.foreground),
++    if (this.sourceThere && (d?.of ?? d)?.path) out.push(this.button(t, `fe-earlier-${k}`, svg(`mods/${SOURCE}/icons/ui/chevron-left.svg`).size(14).text_color(t.foreground),
 +      hint("Previous revision: what changed in this file", "prev-revision"), does("prev-revision")));
      if (d?.state) {
        if (!d.preview) out.push(this.button(t, `fe-wrap-${k}`, "Wrap", hint(d.wrap ? "Long lines wrap: scroll them sideways instead" : "Long lines scroll sideways: wrap them instead", "wrap"), does("wrap"), { on: d.wrap }));
@@ -198,7 +198,7 @@
 +function action(id, icon, label, tip, t, act) {
 +  return h_flex().id(id).h(22).px(5).gap(5).items_center().rounded(5).cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(tip).text_color(t.accent)
 +    .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => { cx.stop_propagation(); act(cx); })
-+    .child(svg(`mods/source-control/${icon}.svg`).size(13).flex_none().text_color(t.accent)).when(Boolean(label), (e) => e.child(label));
++    .child(svg(`mods/source-control/icons/ui/${icon}.svg`).size(13).flex_none().text_color(t.accent)).when(Boolean(label), (e) => e.child(label));
 +}
 +
 +function card(id, t, found, open) {
