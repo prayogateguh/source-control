@@ -833,12 +833,12 @@ export class Diff {
   }
 
   ruler(t, H) {
+    const strip = div().w(RULER).flex_none().h_full().relative().overflow_hidden(), bar = Scrollbar.vertical("sc-scroll").absolute().inset_0();
+    if (this.mapped()) return strip.child(bar);
     const { content, view } = this.mapSize(H), changes = this.changes(), at = `${H}:${content}:${view}`;
     if (changes.at !== at) Object.assign(changes, { at, less: rulerMarks(changes.removed, H, content, view), more: rulerMarks(changes.added, H, content, view) });
     const marks = (list, color, left) => list.map((m) => div().absolute().left(left).w(RULER / 2).top(m.top).h(m.height).bg(color + RULER_MARK));
-    return div().w(RULER).flex_none().h_full().relative().overflow_hidden().border_l(1).border_color(t.border)
-      .children([...marks(changes.less, REMOVED, 0), ...marks(changes.more, ADDED, RULER / 2)])
-      .child(Scrollbar.vertical("sc-scroll").absolute().inset_0());
+    return strip.border_l(1).border_color(t.border).children([...marks(changes.less, REMOVED, 0), ...marks(changes.more, ADDED, RULER / 2)]).child(bar);
   }
 
   wordsOf(hunk, lines) {
