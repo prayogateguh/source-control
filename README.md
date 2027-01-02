@@ -158,7 +158,7 @@ patch -p1 -d ~/.config/herdr-app/mods/file-editor < patches/file-editor.patch
 
 It also shows who last changed the line the cursor is on, at the right of the status bar, with the same card as in the diff. It's there and not beside the line because Herdr's editor doesn't tell a mod how far it is scrolled.
 
-Then merge `keys.json` again for `alt-shift-f6`, which does the same from the keyboard. Updating `file-editor` removes all this, so apply the patch again afterwards. If you applied an earlier version of the patch, undo that version with `patch -R` first. The patch changes files of herdr-powertools, which is under the Apache License 2.0.
+Then merge `keys.json` again for `alt-shift-f6`, which does the same from the keyboard. The patch fits `file-editor` as it is in herdr-powertools since 1 January 2027 (commit `533d7a3`). Updating `file-editor` removes all this, so apply the patch again afterwards. If you applied an earlier version of the patch, undo that version with `patch -R` first. The patch changes files of herdr-powertools, which is under the Apache License 2.0.
 
 ## Development
 
