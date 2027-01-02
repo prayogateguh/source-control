@@ -42,3 +42,12 @@ export function trail(node, mod) {
   }
   return null;
 }
+
+export function onScreen(steps) {
+  return Boolean(steps) && steps.every((node, i) => {
+    if (node.hidden) return false;
+    if (node.type !== "stack") return true;
+    const children = node.children.filter((child) => !child.hidden);
+    return (children.find((child) => child.id === node.active) ?? children[0]) === steps[i + 1];
+  });
+}

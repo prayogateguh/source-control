@@ -1,6 +1,6 @@
 import { appHome, exec, focused, layout, panes, readTextFile, run, setShared, shared, spaces } from "herdr";
 import { parseFiles, rootOf, within } from "./match.js";
-import { trail } from "./places.js";
+import { onScreen, trail } from "./places.js";
 
 const EDITOR = "file-editor", EXPLORER = "file-explorer", REVEAL = `${EXPLORER}.reveal`, RECENT = "find-file.recent", KEEP = 20;
 const WAIT = 1500, LOOK = 16;
@@ -61,13 +61,9 @@ async function until(cx, done) {
 }
 
 export async function reveal({ cwd, tab, on }, root, path, cx) {
-  const steps = trail(layout(), EXPLORER), full = join(root, path);
-  if (!steps) return;
-  for (const [i, node] of steps.entries()) {
-    if (node.type === "stack" && node.active !== steps[i + 1].id) run("layout.select", { stack: node.id, child: steps[i + 1].id });
-    if (node.hidden) run("layout.show", { id: node.id });
-  }
+  const full = join(root, path);
   if (!within(cwd, full) || !(await until(cx, () => shared(`${EDITOR}.shown`)?.[tab]?.path === full))) return;
+  if (!onScreen(trail(layout(), EXPLORER))) return;
   const at = Date.now();
   setShared(REVEAL, { tab, path: full, on, at });
   await until(cx, () => shared(REVEAL)?.at !== at);
