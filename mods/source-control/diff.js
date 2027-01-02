@@ -4,15 +4,17 @@ import { checking, nextCommand, notify, props, readTextFile, settings, shared, t
 import { Blame } from "./blame.js";
 import { askDiscard } from "./confirm.js";
 import { explain } from "./errors.js";
+import { Finder } from "./finder.js";
 import * as git from "./git.js";
 import { columnsOf, diffLines, eolOf, fromLf, layoutRows, lineOf, lineStart, mostColumns, replaceHunk, revertEdit, segmentsOf, spansOf, splitLines, splitPoints, toLf, windowOf, wordMarks } from "./lines.js";
 import { changedRows, dragTo, goneRows, jumpTo, miniText, miniView, rulerMarks, tilesOf } from "./minimap.js";
-import { fileIcon, iconButton, language, statusColor, statusWord } from "./ui.js";
+import { piecesOf } from "./search.js";
+import { fileIcon, iconButton, keyLabel, language, statusColor, statusWord } from "./ui.js";
 
 const { MOD } = git;
 const MOST_LINES = 200000, SPAN = 800, REST = 200, MOST_OPEN = 24, LONG_TEXT = 400000, BAR = 14, SOON = 400, UNKNOWN = 1600, SLICE = 5000, NARROW = 560, MIDDLE = 50, SPARE = 8, FRESH = 10000, BLAME_SHORT = 20, BLAME_LEAST = 8;
 const ADDED = "#2ea043", REMOVED = "#f85149", LINE = "38", NUMBER = "40", WORD = "70";
-const MOST_MARKED = 400, MOST_KEPT = 2000, MOST_PAIRED = 400, AHEAD = 60, CHAR = 0.62, INSET = 5, CLEAR = "#00000000";
+const MOST_MARKED = 400, MOST_KEPT = 2000, MOST_PAIRED = 400, AHEAD = 60, CHAR = 0.62, INSET = 5, CLEAR = "#00000000", FOUND = "#ea5c0066", FOUND_AT = "#f5a623b0", MOST_FOUND = 600;
 const MINI_ROW = 2, MINI_FONT = 1.8, MINI_WIDTH = 100, MINI_LEAST = 700, RULER = 14, TAIL = 4, TILE = 400, MOST_TILES = 40, MINI_BAND = "66", RULER_MARK = "cc";
 const keyOf = (o) => JSON.stringify([o.root, o.on, o.path, o.group, ...(o.group === "commit" ? [o.hash, o.from] : [])]);
 const paletteOf = () => { const t = theme(); return [t.foreground, t.muted, t.dim, t.ansi1, t.ansi2, t.ansi3, t.ansi4, t.ansi5, t.ansi6].join(); };
@@ -58,6 +60,7 @@ export class Diff {
     this.pointed = null;
     this.mini = null;
     this.drag = null;
+    this.finder = new Finder(this);
     if (checking()) return;
     this.seen = shared(`${MOD}.changed`)?.at;
     try { this.drafts = new Map(JSON.parse(localStorage.getItem("drafts") ?? "[]")); } catch { this.drafts = new Map(); }
@@ -74,6 +77,9 @@ export class Diff {
         if (command === "prev-change") this.step(-1, cx);
         if (command === "next-revision") this.turn(this.doc?.around?.next);
         if (command === "prev-revision") this.turn(this.doc?.around?.previous);
+        if (command === "find") this.finder.show(cx);
+        if (command === "find-next") this.finder.step(1, cx);
+        if (command === "find-prev") this.finder.step(-1, cx);
         if (command === "undo-discard") await git.undoDiscard().catch((e) => notify({ title: "Couldn't undo the discard", body: explain(git.message(e)), level: "error" }));
       }
     });
@@ -115,6 +121,7 @@ export class Diff {
     this.drag = null;
     this.layout = null;
     this.pointed = null;
+    this.finder.clear();
   }
 
   async sides(doc) {
@@ -508,8 +515,66 @@ export class Diff {
 
   point(cx) {
     const doc = this.doc, at = doc?.ready && !doc.blocked ? this.place() : null;
+    const spot = at && `${at.side} ${at.line}`;
+    if (spot && spot !== this.stood) { this.stood = spot; this.finder.moved(cx); }
+    this.finder.keepUp(cx);
     this.spot = at;
     this.blame.look(cx, at && JSON.stringify([doc.key, at.side, at.line, this.turn ?? 0, doc.around?.seen ?? ""]), () => ({ cwd: doc.root, on: doc.on, line: at.line + 1, ...this.blamed(at.side) }));
+  }
+
+  searchable() { return Boolean(this.doc?.ready && !this.doc.blocked && this.layout); }
+
+  split() { return this.beside && this.width >= NARROW; }
+
+  rowAt(side, line) {
+    if (side === "right") return this.rowOf(line);
+    const run = this.layout.runs.find((r) => line >= r.line && line < r.line + r.count);
+    return run ? run.row + line - run.line : 0;
+  }
+
+  standing() {
+    const { from, to } = this.near(this.row()), at = this.place();
+    return at && at.row >= from && at.row < to ? at.row : Math.max(0, from);
+  }
+
+  picked() {
+    const at = this.place(), state = this.pointed?.of.state;
+    if (!at || !state) return null;
+    const { start, end } = state.selected_range(), all = state.value(), text = all.slice(start, end);
+    if (!text || text.includes("\n")) return null;
+    const from = start - lineStart(all, lineOf(all, start));
+    return { side: at.side, line: at.line, start: from, end: from + text.length, text };
+  }
+
+  showHit({ side, line, start, end }, cx) {
+    const text = (side === "left" ? this.doc.left : this.lines())[line] ?? "", tab = this.doc.indent?.tab_size, step = this.size() * CHAR;
+    const from = columnsOf(text.slice(0, start), tab), to = columnsOf(text.slice(0, end), tab), left = this.across.offset().x, room = this.across.viewport_size().width;
+    if (room > 0 && (from * step < left || (to + 2) * step > left + room)) this.revealColumn((to + 2) * step <= room ? 0 : from, cx);
+    this.reveal(this.rowAt(side, line), cx, 6);
+  }
+
+  stand({ side, line, start, end }) {
+    let first = 0, of = null;
+    if (side === "left") {
+      of = this.old.find((view) => line >= view.line && line < view.line + view.count);
+      first = of?.line ?? 0;
+    } else for (const s of this.segments) {
+      const count = this.countOf(s);
+      if (line < first + count) { of = s; break; }
+      first += count;
+    }
+    if (!of?.state) return false;
+    const at = lineStart(of.state.value(), line - first), range = { start: at + start, end: at + end };
+    if (side === "right") of.range = range;
+    of.state.set_selected_range(range);
+    of.state.focus();
+    return true;
+  }
+
+  back() {
+    const state = this.pointed?.of.state;
+    if (state && this.place()) state.focus();
+    else this.handle.focus();
   }
 
   blamed(side) {
@@ -858,22 +923,40 @@ export class Diff {
         if (out.length >= MOST_MARKED) return out;
         const row = right ? this.rowOf(hunk.b + line) : leftRow + line;
         if (!spansOf(this.drawn, row, 1).length) continue;
-        const text = lines[(right ? hunk.b : hunk.a) + line] ?? "", parts = [];
-        let at = 0;
-        for (const { start, end } of marks) {
-          if (start > at) parts.push(div().flex_none().child(text.slice(at, start)));
-          parts.push(div().flex_none().h(H).rounded(2).bg((right ? ADDED : REMOVED) + WORD).child(text.slice(start, end)));
-          at = end;
-        }
-        out.push(h_flex().absolute().left(INSET).top(row * H).h(H).items_center().whitespace_nowrap()
-          .font_family(settings().font_family ?? "JetBrains Mono").text_size(size).line_height(`${H}px`).text_color(CLEAR).children(parts));
+        out.push(this.behind(lines[(right ? hunk.b : hunk.a) + line] ?? "", marks, row, size, H, () => (right ? ADDED : REMOVED) + WORD));
       }
     }
     return out;
   }
 
+  behind(text, marks, row, size, H, color) {
+    return h_flex().absolute().left(INSET).top(row * H).h(H).items_center().whitespace_nowrap()
+      .font_family(settings().font_family ?? "JetBrains Mono").text_size(size).line_height(`${H}px`).text_color(CLEAR)
+      .children(piecesOf(text, marks).map((part) => div().flex_none().when(Boolean(part.mark), (e) => e.h(H).rounded(2).bg(color(part.mark))).child(part.text)));
+  }
+
+  foundIn(side, size, H) {
+    const right = side === "right", lines = right ? this.lines() : this.doc.left, out = [];
+    if (!this.finder.open || !this.finder.find) return out;
+    let left = MOST_FOUND;
+    const look = (row, line, count) => {
+      for (const { start, end } of spansOf(this.drawn, row, count)) for (let at = start; at < end && left > 0; at++) {
+        const here = line + at - row, text = lines[here] ?? "", marks = this.finder.marksOf(text).slice(0, left);
+        if (!marks.length) continue;
+        left -= marks.length;
+        out.push(this.behind(text, marks, at, size, H, (mark) => (this.finder.isAt(side, here, mark.start) ? FOUND_AT : FOUND)));
+      }
+    };
+    if (!right) for (const run of this.layout.runs) look(run.row, run.line, run.count);
+    else {
+      let first = 0;
+      this.segments.forEach((s, i) => { look(this.layout.segments[i], first, this.countOf(s)); first += this.countOf(s); });
+    }
+    return out;
+  }
+
   column(side, t, size, H, gutter, beside) {
-    const { layout, doc, drawn } = this, right = side === "right", color = right ? ADDED : REMOVED, out = [], code = this.marked(side, size, H);
+    const { layout, doc, drawn } = this, right = side === "right", color = right ? ADDED : REMOVED, out = [], code = [...this.marked(side, size, H), ...this.foundIn(side, size, H)];
     const paint = (row, count, bg, key) => out.push(div().id(`sc-${side}-${key}`).absolute().left(0).right(0).top(row * H).h(count * H).when(Boolean(bg), (e) => e.bg(bg + LINE).child(div().absolute().left(0).top(0).w(gutter - 8).h_full().bg(bg + NUMBER))).when(!bg, (e) => e.child(hatch(t.dim + "66"))));
     const band = (row, count, bg, key) => spansOf(drawn, row, count).forEach(({ start, end }, i) => paint(start, end - start, bg, `${key}-${i}`));
     this.inView.forEach(({ block, i }) => {
@@ -939,6 +1022,7 @@ export class Diff {
       .when(doc.ready && !doc.blocked, (e) => e.child(div().flex_none().text_color(t.muted).child(blocks ? linesIn(blocks, "change", "changes") : "No changes")))
       .child(iconButton("sc-prev", "up", "Previous change (⌥⇧F5)", t, (cx) => this.step(-1, cx), { enabled: blocks > 0 }))
       .child(iconButton("sc-next", "down", "Next change (⌥F5)", t, (cx) => this.step(1, cx), { enabled: blocks > 0 }))
+      .child(iconButton("sc-find", "search", `Find in this file (${keyLabel("main", "f")})`, t, (cx) => (this.finder.open ? this.finder.close(cx) : this.finder.show(cx)), { enabled: this.searchable() }))
       .child(this.turnButton("sc-older", "chevron-left", "Previous revision", doc.around?.previous, t))
       .child(this.turnButton("sc-newer", "chevron-right", "Next revision", doc.around?.next, t))
       .child(iconButton("sc-columns", "columns", this.beside ? "Hide the old version" : "Show the old version", t, (cx) => { this.beside = !this.beside; cx.notify(); }))
@@ -969,11 +1053,16 @@ export class Diff {
     this.take(cx);
     const t = theme(), doc = this.doc, size = this.size(), H = this.row();
     const root = v_flex().id("sc-diff").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13).track_focus(this.handle)
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape" || !this.finder.open) return;
+        this.finder.close(cx);
+        cx.stop_propagation();
+      })
       .on_size_change((s, cx) => { this.width = s.width / (Number(settings()?.zoom) || 1); cx.notify(); this.soon(cx); });
     const say = (text) => div().flex_1().flex().items_center().justify_center().p(24).text_color(t.dim).child(text);
     if (!doc) return root.child(say(this.none ?? "Pick a file under Changes"));
     const digits = doc.ready && this.layout ? String(Math.max(doc.left.length, this.lines().length)).length : 0, gutter = Math.ceil(Math.max(3, digits) * size * 0.62) + 20;
-    const beside = this.beside && this.width >= NARROW, crowded = this.measure(size, gutter, beside)?.fits === false;
+    const beside = this.split(), crowded = this.measure(size, gutter, beside)?.fits === false;
     root.child(this.header(t, crowded));
     if (doc.missed && doc.dirty) root.child(this.notice(t));
     if (doc.blocked) return root.child(say(doc.blocked));
@@ -994,7 +1083,8 @@ export class Diff {
       .child(div().flex_1().min_h(0).w_full().relative().on_scroll_wheel((_e, cx) => this.soon(cx))
       .child(div().id("sc-scroll").absolute().inset_0().overflow_scroll().track_scroll(this.scroll)
         .child(div().absolute().left(0).w(1).top(this.marker * H).h((this.markerRows ?? 1) * H))
-        .child(columns).child(div().h(H * TAIL))))
+        .child(columns).child(div().h(H * TAIL)))
+      .when(this.finder.open, (e) => e.child(this.finder.box(t, this.width - (this.mapped() ? MINI_WIDTH : 0) - RULER - 24))))
       .when(Boolean(slides), (e) => e.child(slides)))
       .when(this.mapped(), (e) => e.child(this.minimap(t, H)))
       .child(this.ruler(t, H)));

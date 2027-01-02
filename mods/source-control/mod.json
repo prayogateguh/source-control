@@ -3,6 +3,12 @@
   "title": "Source Control",
   "palette": [
     {
+      "title": "Source Control: Find in File",
+      "command": "source-control.find",
+      "group": "Source Control",
+      "words": "search text diff history"
+    },
+    {
       "title": "Source Control: Switch Branch",
       "command": "source-control.switch-branch",
       "group": "Source Control",
