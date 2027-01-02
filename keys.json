@@ -1,6 +1,7 @@
 {
   "global": {
-    "cmd-p": "mod.open:find-file"
+    "cmd-p": "mod.open:find-file",
+    "cmd-shift-f": "find-text.open"
   },
   "mod:source-control": {
     "cmd-s": "source-control.save",
@@ -10,7 +11,16 @@
     "alt-shift-f6": "source-control.prev-revision",
     "cmd-shift-b": "source-control.switch-branch"
   },
+  "mod:find-text": {
+    "f4": "find-text.next",
+    "shift-f4": "find-text.prev",
+    "cmd-alt-c": "find-text.match-case",
+    "cmd-alt-w": "find-text.whole-word",
+    "cmd-alt-r": "find-text.regex"
+  },
   "mod:file-editor": {
+    "f4": "find-text.next",
+    "shift-f4": "find-text.prev",
     "alt-shift-f6": "file-editor.prev-revision"
   }
 }
